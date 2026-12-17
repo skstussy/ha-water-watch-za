@@ -79,6 +79,7 @@
   },
   "device_automation": {
     "trigger_type": {
+      "overdue": "Local incident overdue",
       "incident": "New local incident",
       "planned": "New planned work",
       "day": "Maintenance in 24 hours",

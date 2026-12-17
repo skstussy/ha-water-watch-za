@@ -80,13 +80,24 @@ Each user can choose one registered mobile device and follow up to 30 notices. F
 
 If a phone is missing, check the app's account, device name and notification service under **Developer tools → Actions**. Give each phone a unique name. The integration only offers registered devices owned by the signed-in user that have a matching notify action. Notification preferences live on your HA server. Messages use your configured Companion App delivery service.
 
+### Incident alerts for your areas
+
+Open the **bell** in the Cape Town card. Select your Companion App device, check the area names under **Incidents in your areas**, choose either or both options and tap **Save alerts**. You can close the dashboard after saving. Home Assistant runs the checks.
+
+- **Local incident overdue** sends one alert per tracked incident when the City's estimated end passes and the latest successful feed still lists the incident as open. It includes the area, reference, status, time overdue and estimated end in SAST. The integration checks its local copy every minute and when the feed updates. An extension before the deadline moves the alert. A later change after an alert does not send a second one.
+- **Local incident resolved or closed** sends an alert when the City explicitly changes a watched incident to **Issue Resolved** or **Closed**, even if it was never overdue. A missing notice or missed estimate cannot trigger it. Verify supply at your property separately.
+
+Both options are off by default. They cover unplanned water and sanitation notices matching any selected suburb or the configured radius. A map filter does not change your alerts. Leave **City reports resolved or closed** unchecked if you only want incident closures. That broader option also covers planned work. Overlapping choices and following the same notice produce a single closure message.
+
+The initial feed after startup is a baseline. Incidents already overdue on that first reading do not send a backlog of alerts. Overdue checks pause on feed failure. Closure timing depends on the City's updates and the normal incident polling interval (210 seconds by default). A closure that never appears in the feed cannot generate an alert.
+
 ## Create a visual automation
 
 Under **Settings → Automations & scenes → Create automation → Create new automation**, add a **Device** trigger, choose **Water Watch ZA** and select the event. Add an action and save.
 
 For example, choose **Maintenance in one hour** and add a **Notifications** action reminding the household to fill drinking water containers. The same event can also be enabled in the bell, so choose one delivery route to avoid duplicate messages.
 
-Cape Town offers nine triggers. New local incident, new planned work, maintenance in 24 hours or one hour, crew on site, forecast end changed and City reports resolved or closed apply to your watched areas. Storage falls below threshold and restriction level changed apply across the city. Provincial profiles offer the storage trigger. A threshold trigger fires on a crossing, once, even if several subsequent readings remain low.
+Cape Town offers ten triggers. Local incident overdue, new local incident, new planned work, maintenance in 24 hours or one hour, crew on site, forecast end changed and City reports resolved or closed apply to your watched areas. Storage falls below threshold and restriction level changed apply across the city. Provincial profiles offer the storage trigger. A threshold trigger fires on a crossing, once, even if several subsequent readings remain low.
 
 The device also exposes overview, data sources and provincial storage sensors. Cape Town adds dam storage, local incident and planned work counts, next future maintenance start, next future incident forecast end and water restrictions. Use these in ordinary visual state or numeric triggers. An unavailable source produces an unavailable reading. A missing future time appears as unknown.
 

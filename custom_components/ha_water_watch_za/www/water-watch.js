@@ -224,7 +224,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.2.1"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.3.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     this.el.addEventListener("keydown", (e) => {
       if (e.target.matches("g[data-a]") && ["Enter", " "].includes(e.key)) {
@@ -1186,6 +1186,12 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       ...d.following,
       ...(this.follow ? [this.follow] : []),
     ]);
+    const incidentKeys = ["overdue", "incident_resolved"];
+    const choice = ([k, label]) =>
+      `<label><input type="checkbox" name="events" value="${esc(k)}" ${d.events.includes(k) ? "checked" : ""}>${esc(label)}${k === "low" ? " (" + Number(d.threshold) + "%)" : ""}</label>`;
+    const localAlerts = Object.entries(d.labels).filter(([k]) =>
+      incidentKeys.includes(k),
+    );
     let form = `<form><p>Choose your own Companion App device and the updates you want.</p><select name="phone" aria-label="Companion device">${Object.entries(
       d.phones,
     )
@@ -1197,12 +1203,19 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
         "",
       )}</select><div class="actions"><button type="button" data-a="test">Send test notification</button></div><p role="status" class="testresult"></p>
 ${following.size ? `<h4>Following · up to 30 days</h4>${[...following].map((id) => `<label><input type="checkbox" name="following" checked value="${Number(id)}">#${Number(id)} ${esc(this.all.find((r) => r.id === Number(id))?.area)}</label>`).join("")}<p>Includes crew, end time, reminders and closure updates. Untick to stop following.</p>` : ""}
-<h4>${d.city ? "Local and city alerts" : "Provincial alerts"}</h4>
+${
+  localAlerts.length
+    ? `<div class="panel" role="group" aria-label="Incidents in your areas">
+<strong>Incidents in your areas</strong>
+<small>${esc([...(d.suburbs || []), ...(d.radius ? [d.radius + " km from home"] : [])].join(" · "))}</small>
+${localAlerts.map(choice).join("")}
+<small>One alert when an open incident passes its estimated end. Closure requires a City update. Planned work is excluded.</small></div>`
+    : ""
+}
+<h4>${d.city ? "Other local and city alerts" : "Provincial alerts"}</h4>
 ${Object.entries(d.labels)
-  .map(
-    ([k, label]) =>
-      `<label><input type="checkbox" name="events" value="${esc(k)}" ${d.events.includes(k) ? "checked" : ""}>${esc(label)}${k === "low" ? " (" + Number(d.threshold) + "%)" : ""}</label>`,
-  )
+  .filter(([k]) => !incidentKeys.includes(k))
+  .map(choice)
   .join("")}
 </form>`;
     return `<dialog aria-label="${notify ? "Notifications" : "Data sources"}"><div class="line"><strong>${notify ? "Notifications" : "Data sources"}</strong><button data-a="close" aria-label="Close">${icon("close")}</button></div>

@@ -82,6 +82,17 @@ def test_card(tmp_path):
         click("phone")
         click("off")
         assert not p.evaluate("mock.following")
+        click("phone")
+        group = p.get_by_role("group", name="Incidents in your areas")
+        assert "KENRIDGE" in group.inner_text()
+        assert not group.locator("input:checked").count()
+        group.get_by_label("Local incident overdue").check()
+        group.get_by_label("Local incident resolved or closed").check()
+        click("save")
+        assert p.evaluate("mock.events") == ["overdue", "incident_resolved"]
+        click("phone")
+        assert group.locator("input:checked").count() == 2
+        click("off")
         click("tab:work")
         click("item:1002")
         click("locate:1002")

@@ -11,7 +11,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .config_flow import vol
-from .const import DOMAIN, TRIGGERS
+from .const import ALERTS, DOMAIN, TRIGGERS
 from .model import instant
 
 PREFS = DOMAIN + "_preferences"
@@ -53,7 +53,12 @@ def message(k, r):
         body = f"Cape Town · {r['level']}. Check City guidance."
     else:
         body = f"{r['area']} · {r['title']} · #{r['id']}\n{r['status']}"
-        if k != "resolved":
+        if k == "overdue":
+            minutes = r["overdue_minutes"]
+            hours, rest = divmod(minutes, 60)
+            late = f"{hours}h {rest}m" if hours else f"{rest}m" if rest else "<1m"
+            body += f"\nOverdue by {late} · Estimated end {local(r['end'])}"
+        elif k != "resolved":
             body += f"\nStart {local(r['start'])} · Estimated end {local(r['end'])}"
         else:
             body += " · Check supply at home."
@@ -61,8 +66,11 @@ def message(k, r):
 
 
 def match(pref, k, r):
-    if r.get("local", True) and k in pref["events"]:
-        return True
+    if r.get("local", True):
+        if k in pref["events"]:
+            return True
+        if k == "resolved" and not r["planned"] and "incident_resolved" in pref["events"]:
+            return True
     return (
         k in ("crew", "resolved", "forecast", "day", "hour")
         and pref["following"].get(str(r.get("id")), 0) > datetime.now(UTC).timestamp()
@@ -99,7 +107,7 @@ async def send(hass, runtime, events):
         vol.Required("type"): DOMAIN + "/dashboard",
         vol.Optional("action", default="read"): vol.In(("read", "save", "off", "test")),
         vol.Optional("phone"): str,
-        vol.Optional("events"): [vol.In(TRIGGERS)],
+        vol.Optional("events"): [vol.In(ALERTS)],
         vol.Optional("following"): [int],
     }
 )
@@ -179,7 +187,7 @@ async def handle(hass, connection, msg):
             "phone": pref.get("phone"),
             "events": pref.get("events", []),
             "following": list(following),
-            "labels": TRIGGERS if rt.city else {"low": TRIGGERS["low"]},
+            "labels": ALERTS if rt.city else {"low": TRIGGERS["low"]},
         },
     )
 

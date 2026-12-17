@@ -15,6 +15,7 @@ PROVINCES = {
 }
 REGIONS = {"CPT": "Cape Town · City alerts & dams", **PROVINCES}
 TRIGGERS = {
+    "overdue": "Local incident overdue",
     "incident": "New local incident",
     "planned": "New planned work",
     "day": "Maintenance in 24 hours",
@@ -25,6 +26,8 @@ TRIGGERS = {
     "low": "Storage falls below threshold",
     "restriction": "Restriction level changed",
 }
+# The narrower closure preference uses the same event as the existing general alert.
+ALERTS = {**TRIGGERS, "incident_resolved": "Local incident resolved or closed"}
 # Incident frequency is in seconds. All other settings use minutes.
 INTERVALS = {
     "unplanned": (210, 210, 900, 30),

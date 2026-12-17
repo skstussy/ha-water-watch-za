@@ -90,6 +90,26 @@ def observe(log, rows, now, interval):
     )
 
 
+def overdue_events(log, rows, now, *, baseline=False):
+    """Mark each local incident once, including silent initial overdue readings."""
+    events = []
+    for row in rows:
+        if row.get("planned") or row["closed"] or not row["local"]:
+            continue
+        end = instant(row.get("end"))
+        start = instant(row["start"])
+        if not end or end >= now or (start and start > end):
+            continue
+        record = log.get("records", {}).get(str(row["id"]))
+        if not record or record.get("overdue_seen"):
+            continue
+        record["overdue_seen"] = True
+        if not baseline:
+            minutes = int((now - end).total_seconds() // 60)
+            events.append(("overdue", dict(row, overdue_minutes=minutes)))
+    return events
+
+
 def summary(log, now):
     cutoff = now.timestamp() - 30 * 86400
     items = sorted(

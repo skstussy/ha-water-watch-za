@@ -8,7 +8,7 @@ from pathlib import Path
 from .const import DOMAIN, INTERVALS, NAME, PROVINCES
 from .model import Transitions, instant
 from .providers import Client, Down
-from .water import RESERVOIRS, observe, summary, supply
+from .water import RESERVOIRS, observe, overdue_events, summary, supply
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.2.1")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.3.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -154,27 +154,44 @@ class Runtime:
         from homeassistant.helpers.dispatcher import async_dispatcher_send
 
         data = self.get(src)
+        now = datetime.now(UTC)
+        baseline = src not in self.events.samples
+        events = []
+        if data is not None and not (src == "province" and self.city):
+            events = self.events.update(src, data, now, self.options.get("threshold", 50))
         if src == "unplanned" and self.city:
             if data is None:
                 self.log["open"] = []
             else:
-                observe(
-                    self.log,
-                    data,
-                    datetime.now(UTC),
-                    self.feeds[src].update_interval.total_seconds(),
-                )
+                # A City record can briefly disappear before its explicit closure.
+                # Only recover a previously observed local incident in this scope.
+                if not baseline:
+                    closed = {row["id"] for kind, row in events if kind == "resolved"}
+                    for row in data:
+                        record = self.log.get("records", {}).get(str(row["id"]))
+                        if (
+                            row["local"]
+                            and row["closed"]
+                            and row["id"] not in closed
+                            and record
+                            and not record["closed"]
+                        ):
+                            events.append(("resolved", row))
+                observe(self.log, data, now, self.feeds[src].update_interval.total_seconds())
+                events.extend(overdue_events(self.log, data, now, baseline=baseline))
             self.journal.async_delay_save(lambda: self.log, 3)
-        if data is not None and not (src == "province" and self.city):
-            self.dispatch(
-                self.events.update(src, data, datetime.now(UTC), self.options.get("threshold", 50))
-            )
+        self.dispatch(events)
         self.revision += 1
         async_dispatcher_send(self.hass, DOMAIN + "_updated")
 
     def tick(self, now):
         from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+        # The existing minute clock runs independently of the planned-work feed.
+        if rows := self.get("unplanned"):
+            if events := overdue_events(self.log, rows, now):
+                self.journal.async_delay_save(lambda: self.log, 3)
+                self.dispatch(events)
         if self.get("planned") is not None:
             self.dispatch(self.events.reminders(now))
             async_dispatcher_send(self.hass, DOMAIN + "_clock")

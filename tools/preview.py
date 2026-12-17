@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from custom_components.ha_water_watch_za.const import TRIGGERS  # noqa: E402
+from custom_components.ha_water_watch_za.const import ALERTS  # noqa: E402
 from custom_components.ha_water_watch_za.water import RESERVOIRS  # noqa: E402
 
 WEB = ROOT / "custom_components/ha_water_watch_za/www"
@@ -36,7 +36,7 @@ def render():
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.2.1">', "<style>" + css + "</style>"
+            '<link rel="stylesheet" href="${root}water.css?v=0.3.0">', "<style>" + css + "</style>"
         )
         + """
 </script><script>
@@ -51,7 +51,7 @@ const sites="""
 feeds.rain={days:Array.from({length:7},(_,i)=>ts(i*24).slice(0,10)),mm:Object.fromEntries(Object.keys(sites).map((k,i)=>[k,[0,2+i,1,7.2,11.3+i,5.4,1.2]]))};
 feeds.province={...feeds.province,dams:storage.dams.map(d=>({...d,point:sites[d.name],station:"Sample",lastWeek:d.percent-1.2}))};
 const mock={sites,region:"CPT",outages:{count:1,minutes:117,items:[{id:1001,area:"Kenridge",title:"Supply interruption",active:true,first:Date.now()/1000-7200,last:Date.now()/1000}]},usage:{"service-alerts.cct-datascience.xyz":116,"www.waterdashboard.co.za":4,"www.dws.gov.za":1},city:true,provinceName:"Western Cape",suburbs:["KENRIDGE","DURBANVILLE"],radius:3,home:[18.61,-33.88],threshold:50,feeds,health:Object.fromEntries(Object.keys(feeds).map(k=>[k,{ok:true,minutes:({planned:60,unplanned:3.5,storage:360,restriction:720})[k]||1440,last:ts(0)}])),phones:{demo:"Demo phone"},events:[],following:[],labels:"""
-        + json.dumps(TRIGGERS)
+        + json.dumps(ALERTS)
         + """};
 window.mock=mock;
 window.card=card;

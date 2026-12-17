@@ -5,7 +5,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from custom_components.ha_water_watch_za.model import provincial
-from custom_components.ha_water_watch_za.water import RESERVOIRS, observe, rainfall, summary, supply
+from custom_components.ha_water_watch_za.water import (
+    RESERVOIRS,
+    observe,
+    overdue_events,
+    rainfall,
+    summary,
+    supply,
+)
 
 now = datetime(2026, 12, 17, 10, tzinfo=UTC)
 row = dict(
@@ -110,3 +117,32 @@ def test_duplicate_stations(name, code, old):
     assert first["station"] == code and first["percent"] == 75
     assert [d["station"] for d in first["alternates"]] == [old]
     assert second["river"] == "South"
+
+
+def test_local_overdue_once():
+    log = {}
+    incident = dict(row, planned=False, end=(now + timedelta(minutes=2)).isoformat())
+    records = [
+        incident,
+        dict(incident, id=2, local=False),
+        dict(incident, id=3, closed=True),
+        dict(incident, id=4, end=None),
+        dict(incident, id=5, end="invalid"),
+        dict(incident, id=6, planned=True),
+        dict(incident, id=7, end=(now - timedelta(hours=1)).isoformat()),
+    ]
+    observe(log, records, now, 210)
+    assert not overdue_events(log, records, now, baseline=True)
+    assert not overdue_events(log, records, now + timedelta(minutes=2))
+    later = now + timedelta(minutes=3)
+    assert not overdue_events(
+        log, [dict(incident, end=(later + timedelta(hours=1)).isoformat())], later
+    )
+    assert overdue_events(log, records, later) == [("overdue", dict(incident, overdue_minutes=1))]
+    observe(log, [], later, 210)
+    observe(log, records, later, 210)
+    assert not overdue_events(log, records, later + timedelta(minutes=1))
+    log = {}
+    observe(log, records, later, 210)
+    assert not overdue_events(log, records, later, baseline=True)
+    assert not overdue_events(log, records, later + timedelta(minutes=1))

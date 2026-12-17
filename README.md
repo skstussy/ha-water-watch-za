@@ -18,9 +18,13 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.2.1/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
+*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.3.0/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
 
-## New in 0.2.1
+## New in 0.3.0
+
+Use the bell to get Companion App alerts for **Local incident overdue** and **Local incident resolved or closed**. Choose either or both under **Incidents in your areas**. They use your Cape Town suburbs and radius, exclude planned work and need no extra provider requests. [Set up your phone](docs/MANUAL.md#incident-alerts-for-your-areas).
+
+## Overdue incidents
 
 Open Cape Town incidents that pass the City's estimated end get a **red clock** on the map and a highlighted row with the time overdue. Tap the clock or its time label for details. The longest overdue incidents appear first. The timer updates locally every minute. An overdue notice alone cannot confirm the current water supply.
 

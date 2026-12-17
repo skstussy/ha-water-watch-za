@@ -1,5 +1,6 @@
 """Integration lifecycle, device triggers and authenticated card commands on HA Core."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -66,7 +67,7 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
             assert entry.runtime_data.feeds["planned"].update_interval.total_seconds() == 3600
         (dev,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
         offered = await device_trigger.async_get_triggers(hass, dev.id)
-        assert len(offered) == (9 if region == "CPT" else 1)
+        assert len(offered) == (10 if region == "CPT" else 1)
         client = await hass_ws_client(hass)
         command = {"type": DOMAIN + "/dashboard"}
         await client.send_json({**command, "id": 1})
@@ -88,6 +89,78 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
             await client.send_json({**command, "id": i, "action": "test", "phone": phone.entry_id})
             assert (await client.receive_json())["success"] == (i == 4)
         assert len(received) == 2
+        if region == "CPT":
+            assert "overdue" in {trigger["type"] for trigger in offered}
+            await client.send_json(
+                {
+                    **command,
+                    "id": 6,
+                    "action": "save",
+                    "phone": phone.entry_id,
+                    "events": ["overdue", "incident_resolved"],
+                }
+            )
+            result = await client.receive_json()
+            assert result["success"]
+            assert set(result["result"]["events"]) == {"overdue", "incident_resolved"}
+            rt = entry.runtime_data
+            now = datetime.now(UTC)
+            local = dict(
+                id=1,
+                title="Burst main",
+                status="Crew on Site",
+                area="Kenridge",
+                closed=False,
+                local=True,
+                planned=False,
+                start=(now - timedelta(hours=2)).isoformat(),
+                end=(now + timedelta(minutes=1)).isoformat(),
+            )
+            other = dict(local, id=2, local=False)
+            job = dict(local, id=3, planned=True)
+            incidents = rt.feeds["unplanned"]
+            planned = rt.feeds["planned"]
+            incidents.async_set_updated_data([local, other])
+            planned.async_set_updated_data([job])
+            rt.tick(now)
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == 2
+            rt.tick(now + timedelta(minutes=3))
+            rt.tick(now + timedelta(minutes=4))
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == 3
+            assert "Local incident overdue" in received[-1]["title"]
+            assert "Overdue by 2m" in received[-1]["message"]
+            assert "SAST" in received[-1]["message"]
+            incidents.async_set_updated_data([])
+            planned.async_set_updated_data([dict(job, status="Closed", closed=True)])
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == 3
+            closed = dict(local, closed=True, status="Issue Resolved")
+            incidents.async_set_updated_data([closed, dict(other, closed=True, status="Closed")])
+            incidents.async_set_updated_data([closed])
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == 4
+            assert "Issue Resolved" in received[-1]["message"]
+            assert "Kenridge" in received[-1]["message"]
+            # A follow plus both closure options must still produce a single push.
+            second = dict(local, id=4)
+            incidents.async_set_updated_data([second])
+            await hass.async_block_till_done(wait_background_tasks=True)
+            await client.send_json(
+                {
+                    **command,
+                    "id": 7,
+                    "action": "save",
+                    "phone": phone.entry_id,
+                    "events": ["incident_resolved", "resolved"],
+                    "following": [4],
+                }
+            )
+            assert (await client.receive_json())["success"]
+            incidents.async_set_updated_data([dict(second, status="Closed", closed=True)])
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == 5
         options = await entries.options.async_init(entry.entry_id)
         assert options["type"] == FlowResultType.FORM
         assert await entries.async_unload(entry.entry_id)
