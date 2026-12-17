@@ -23,7 +23,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.2.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.2.1")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )

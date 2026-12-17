@@ -18,9 +18,13 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.2.0/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
+*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.2.1/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
 
-## New in 0.2.0
+## New in 0.2.1
+
+Open Cape Town incidents that pass the City's estimated end get a **red clock** on the map and a highlighted row with the time overdue. Tap the clock or its time label for details. The longest overdue incidents appear first. The timer updates locally every minute. An overdue notice alone cannot confirm the current water supply.
+
+## Dashboard features
 
 - See water notices and six dam levels together on the Cape Town map. Toggle dams, incidents, planned work and your optional home marker independently. Save a starting view and hidden layers in the visual editor. All nine provincial profiles include a dam map.
 - Compare dated weekly readings and changes in percentage points. For repeated dam names, inspect the station IDs and secondary readings.

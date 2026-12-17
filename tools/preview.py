@@ -36,13 +36,13 @@ def render():
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.2.0">', "<style>" + css + "</style>"
+            '<link rel="stylesheet" href="${root}water.css?v=0.2.1">', "<style>" + css + "</style>"
         )
         + """
 </script><script>
 const card=document.querySelector("water-watch-za");
 const ts=h=>new Date(Date.now()+h*3600000).toISOString(), day=ts(0).slice(0,10);
-const incident=(id,planned,area,title,x,y,local)=>({id,planned,area,title,local,suburbs:[area],detail:"A sample notice to demonstrate the dashboard. Nearby streets may experience low water pressure.",start:ts(planned?18:-2),end:ts(planned?24:3),status:planned?"Scheduled":"Crew on Site",rings:[[[x,y],[x+.02,y+.008],[x+.015,y+.02],[x-.015,y+.015],[x,y]]]});
+const incident=(id,planned,area,title,x,y,local)=>({id,planned,area,title,local,suburbs:[area],detail:"A sample notice to demonstrate the dashboard. Nearby streets may experience low water pressure.",start:ts(planned?18:-2),end:ts(planned?24:id===1001?-1.25:3),status:planned?"Scheduled":"Crew on Site",rings:[[[x,y],[x+.02,y+.008],[x+.015,y+.02],[x-.015,y+.015],[x,y]]]});
 const storage={date:day,percent:78.4,lastYear:74.2,lastWeek:79.7,dams:["Theewaterskloof","Voëlvlei","Berg River","Wemmershoek","Steenbras Lower","Steenbras Upper"].map((name,i)=>({name,date:day,percent:[75.2,84,91.4,72.6,88.9,60.2][i],lastYearPercent:70+i}))};
 const feeds={unplanned:[incident(1001,false,"Kenridge","Water supply interruption",18.64,-33.87,true),incident(1003,false,"Cape Town","Water main repair",18.42,-33.93,false)],planned:[incident(1002,true,"Durbanville","Planned valve replacement",18.68,-33.83,true),incident(1004,true,"Claremont","Maintenance",18.47,-33.99,false)],storage,province:{...storage,percent:71.3},history:Array.from({length:160},(_,i)=>[ts(24*(i-159)).slice(0,10),62+Math.sin(i/15)*5+i/7+Math.cos(i/2)*1.2]),restriction:{level:"Level 1",date:day}};
 const sites="""

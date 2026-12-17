@@ -39,7 +39,10 @@ def test_card(tmp_path):
         assert p.locator(".damdot, .mapval").count() == 0
         assert p.locator(".row").count() == 4
         assert p.locator('.map .pin[data-a^="item:"]').count() == 4
+        assert p.locator(".late-clock").count() == 1
         click("pins:incidents")
+        assert p.locator(".late-label, .late-clock, .late-key").count() == 0
+        assert p.locator(".item.overdue").count() == 1
         assert p.locator('.map .pin[data-a^="item:"]').count() == 2
         click("pins:planned")
         assert p.locator(".map .pin").count() == 0
@@ -119,4 +122,60 @@ def test_card(tmp_path):
         click("expand")
         assert p.locator("nav").is_visible()
         assert not errors
+        browser.close()
+
+
+def test_incident_forecasts(tmp_path):
+    file = tmp_path / "times.html"
+    file.write_text(render(), encoding="utf8")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        p = browser.new_page(viewport={"width": 340, "height": 850})
+        p.set_default_timeout(3500)
+        p.goto(file.as_uri())
+        p.evaluate("""() => {
+            const now = Date.now()
+            Date.now=()=>now
+            const [a,b]=mock.feeds.unplanned
+            Object.assign(a,{end:ts(0)})
+            Object.assign(b,{start:ts(-30),end:ts(-26.25)})
+            Object.assign(mock.feeds.planned[0],{start:ts(-5),end:ts(-3)})
+            card.click("tab:map")
+        }""")
+        first = p.locator(".row").first
+        assert "Cape Town" in first.inner_text()
+        assert "Overdue 1d 2h 15m" in first.inner_text()
+        assert "Crew on Site" in first.inner_text()
+        assert p.locator(".late-label").text_content() == "+1d 2h 15m"
+        assert "1 overdue" in p.locator(".late-key").inner_text()
+        assert p.locator(".late-clock").count() == 1
+        assert p.locator(".item.blue").count() == 2
+        assert p.locator(".mapval").count() == 6
+        assert p.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        p.locator(".late-label rect").click()
+        assert "Overdue by 1d 2h 15m" in p.locator(".detail").inner_text()
+        p.evaluate("""() => {
+            const [a,b]=mock.feeds.unplanned
+            a.end=ts(-0.005)
+            b.end=ts(1)
+            card.click("layer:0")
+        }""")
+        assert "Overdue <1m" in p.locator(".late-time").inner_text()
+        assert "Kenridge" in p.locator(".pin:has(.late-clock)").get_attribute("aria-label")
+        p.evaluate("""() => {
+            const [a,b]=mock.feeds.unplanned
+            a.end=null
+            b.end="invalid"
+            card.paint()
+        }""")
+        assert p.locator(".overdue, .late-key, .late-clock, .late-label").count() == 0
+        p.evaluate("""() => {
+            const [a,b]=mock.feeds.unplanned
+            Object.assign(a,{end:ts(-1),closed:true})
+            Object.assign(b,{end:ts(-1),rings:[]})
+            card.paint()
+        }""")
+        assert p.locator(".late-time").inner_text() == "Overdue 1h 0m"
+        assert p.locator(".row").count() == 3
+        assert p.locator(".late-clock, .late-key").count() == 0
         browser.close()

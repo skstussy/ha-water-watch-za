@@ -1236,3 +1236,60 @@ header img {
     font-size: 10.5px;
   }
 }
+.item.overdue {
+  --tone: #ff9ea7;
+  background: linear-gradient(100deg, #331e30, #1a2032);
+  border-color: #733749;
+  box-shadow: inset 3px 0 #ff7384;
+}
+.overdue .row small {
+  color: #d1bbc8;
+}
+.late-time {
+  display: inline-block;
+  background: #532232;
+  color: #ffbdc4;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.late-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #e2c8d1;
+  font-size: 12px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.late-key b,
+.late-key svg {
+  color: #ff9da8;
+}
+.map .late-label text {
+  stroke: none;
+  fill: #ffd7dd;
+  font-size: 14px;
+  font-weight: 700;
+}
+.map .late-label:hover rect {
+  fill: #6e2438;
+}
+.map .pin .late-clock:hover {
+  stroke: white;
+}
+@container (max-width:450px) {
+  .late-time {
+    font-size: 11px;
+    padding: 3px 5px;
+  }
+  .late-key {
+    font-size: 11px;
+  }
+  .map .late-label text {
+    font-size: 15px;
+  }
+}

@@ -30,10 +30,18 @@ For a large desktop view, set the section width to **Double** and use the card's
 | View | How to use it |
 | --- | --- |
 | Overview | Check storage and report date. A change of +2 pp means an increase of two percentage points from last year. Cape Town shows up to three open local notices. Select the Western Cape row for the wider report. |
-| Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Amber marks incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
+| Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Red clocks mark overdue incidents, amber marks other incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
 | Maintenance | Compare scheduled starts and estimated ends. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
 | Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
 | My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. Consumption displays the selected sensor directly, so choose a daily meter if you want daily totals. |
+
+### Read an overdue incident
+
+A **red clock** marks an open, unplanned incident once the City's estimated end has passed. A label such as **+1h 15m** means the estimate passed an hour and 15 minutes ago. The count above the map covers overdue markers in view. Where space is tight, tap the pin for the exact duration. The notice list includes unmapped reports and keeps the longest overdue incidents first unless you have selected a pin. Hiding **Incidents** hides the clocks and map count while keeping the list available.
+
+Highlighted rows retain the City's status and estimated end in SAST. The card updates the elapsed time every minute using your device clock. A revised estimate changes the timer, and a closed or removed notice disappears on the next successful update. Planned work stays blue. Missing estimates and future estimates do not trigger a red clock.
+
+An overdue notice means the last reported estimate has passed. Repairs may already be complete. Check **Data sources** for the last successful update if the City feed is unavailable.
 
 ### Choose what appears on the map
 

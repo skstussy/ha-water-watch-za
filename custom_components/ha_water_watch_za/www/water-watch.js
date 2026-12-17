@@ -46,6 +46,13 @@ const elapsed = (m) => {
     "m"
   );
 };
+// Use one clock reading per render so markers and rows cross the deadline together.
+function pastEstimate(r, now) {
+  const end = Date.parse(r.end),
+    start = Date.parse(r.start);
+  if (r.closed || !Number.isFinite(end) || end >= now || start > end) return "";
+  return now - end < 60000 ? "<1m" : elapsed((now - end) / 60000);
+}
 const sourceNames = {
   rain: "Rain forecast",
   unplanned: "City incidents",
@@ -217,7 +224,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.2.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.2.1"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     this.el.addEventListener("keydown", (e) => {
       if (e.target.matches("g[data-a]") && ["Enter", " "].includes(e.key)) {
@@ -321,9 +328,14 @@ class Water extends HTMLElement {
     }
   }
   get all() {
-    return [...(this.f.unplanned || []), ...(this.f.planned || [])].filter(
-      (r) => !r.closed,
-    );
+    const rows = [
+      ...(this.f.unplanned || []),
+      ...(this.f.planned || []),
+    ].filter((r) => !r.closed);
+    // Keep the existing order for ordinary notices, with the longest overruns first.
+    const rank = (r) =>
+      !r.planned && pastEstimate(r, this.now) ? Date.parse(r.end) : this.now;
+    return rows.sort((a, b) => rank(a) - rank(b));
   }
   get local() {
     return this.all.filter((r) => r.local);
@@ -335,7 +347,8 @@ class Water extends HTMLElement {
   tracker(r) {
     let start = Date.parse(r.start),
       end = Date.parse(r.end),
-      now = Date.now();
+      now = this.now,
+      late = pastEstimate(r, now);
     const timing =
       start > now
         ? countdown(r.start)
@@ -344,10 +357,10 @@ class Water extends HTMLElement {
           : "Start unknown";
     let eta = !isFinite(end)
       ? "No end forecast"
-      : end <= now
-        ? "Overdue by " + elapsed((now - end) / 60000)
+      : late
+        ? "Overdue by " + esc(late)
         : "Est. " + date(r.end, true);
-    return `<div class="tracker ${end <= now ? "red" : ""}">${icon("clock", 15)} ${timing}<span>${eta}</span></div>`;
+    return `<div class="tracker ${late ? "red" : ""}">${icon("clock", 15)} ${timing}<span>${eta}</span></div>`;
   }
   status() {
     const rows = this.local,
@@ -724,14 +737,15 @@ ${this.list([...urgent, ...plans].slice(0, 3), !f.unplanned || !f.planned, "No o
         ? rows
             .map((r) => {
               const active = r.id === this.selected;
-              return `<div class="item ${r.planned ? "blue" : "amber"} ${active ? "active" : ""}">
-<button class="row" data-a="item:${r.id}" aria-expanded="${active}"><span class="badge">${icon(r.planned ? "work" : "alert")}</span>
-<span><b>${esc(r.area || r.title)}</b><small>${esc(r.area ? r.title : r.location)}</small></span>
-<span class="right">${esc(r.planned ? countdown(r.start) : r.status)}<small>${r.planned ? date(r.start, true) : r.end ? "Est. " + date(r.end, true) : "No forecast"}</small></span>${icon("arrow", 15)}</button>
+              const late = !r.planned && pastEstimate(r, this.now);
+              return `<div class="item ${late ? "overdue" : r.planned ? "blue" : "amber"} ${active ? "active" : ""}">
+<button class="row" data-a="item:${r.id}" aria-expanded="${active}"><span class="badge">${icon(late ? "clock" : r.planned ? "work" : "alert")}</span>
+<span><b>${esc(r.area || r.title)}</b><small>${esc(r.area ? r.title : r.location)}${late && r.status ? " · " + esc(r.status) : ""}</small></span>
+<span class="right">${late ? `<b class="late-time">Overdue ${esc(late)}</b>` : esc(r.planned ? countdown(r.start) : r.status)}<small>${r.planned ? date(r.start, true) : r.end ? "Est. " + date(r.end, true) : "No forecast"}</small></span>${icon("arrow", 15)}</button>
 ${
   active
     ? `<div class="detail">#${r.id} · ${esc(r.status)} · ${esc(r.location)}<p>${esc(r.detail)}</p>
-${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST${Date.parse(r.end) < Date.now() ? " · Forecast passed" : ""}</p>
+${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST</p>
 <div class="areas">${esc(r.suburbs.join(" · ").toLowerCase())} ${r.distance == null ? "" : " · " + r.distance.toFixed(1) + " km from home"}</div>
 <div class="actions"><button data-a="phone:${r.id}">${icon("bell", 16)} ${this.data.following.includes(String(r.id)) ? "Following" : "Follow"}</button>
 ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon("map", 16)} Locate</button>` : ""}</div></div>`
@@ -847,7 +861,7 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       pins = [],
       tags = [],
       lines = [];
-    function place(a, b, w, h, offsets) {
+    function place(a, b, w, h, offsets, connect = false) {
       for (let [dx, dy] of offsets) {
         const u = a + dx,
           v = b + dy,
@@ -863,6 +877,31 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
           boxes.some(([l, t, r, b]) => l < R && r > L && t < B && b > T)
         )
           continue;
+        if (connect) {
+          // Keep the leader clear of other pins and labels, then reserve its path.
+          const length = Math.hypot(dx, dy),
+            path = [];
+          for (let d = 14; d < length; d += 4) {
+            const x = a + (d * dx) / length,
+              y = b + (d * dy) / length;
+            if (x > L && x < R && y > T && y < B) break;
+            path.push([x - 2, y - 2, x + 2, y + 2]);
+          }
+          if (
+            path.some(([x1, y1, x2, y2]) =>
+              boxes.some(
+                ([l, t, r, bottom]) =>
+                  !(l <= a && a <= r && t <= b && b <= bottom) &&
+                  l < x2 &&
+                  r > x1 &&
+                  t < y2 &&
+                  bottom > y1,
+              ),
+            )
+          )
+            continue;
+          boxes.push(...path);
+        }
         boxes.push([L, T, R, B]);
         return [u, v];
       }
@@ -905,21 +944,27 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       );
       if (hit) labels.push([hit, v, action]);
     });
-    const bounds = [];
+    const bounds = [],
+      overruns = [];
     for (const r of rows) {
       const p = center(r);
       if (!p || this.hiddenPins.has(r.planned ? "planned" : "incidents"))
         continue;
-      const color = r.planned ? "#81caff" : "#ffc071";
+      const late = !r.planned && pastEstimate(r, this.now);
+      const color = late ? "#ff707c" : r.planned ? "#81caff" : "#ffc071";
       bounds.push(
         `<path fill="${color}" fill-rule="evenodd" fill-opacity=".2" stroke="${color}" stroke-width="1.8" d="${r.rings.map((ring) => "M" + ring.map(xy).join(" ") + "Z").join("")}" data-a="item:${r.id}"/>`,
       );
-      marker(
+      const action = "item:" + r.id;
+      const hit = marker(
         p,
-        "item:" + r.id,
-        r.area + " · " + r.title,
-        `<circle r="10.5" fill="${color}" stroke="${chosen === r ? "white" : "#0c2030"}" stroke-width="2"/>${r.planned ? '<path fill="none" stroke="#113757" stroke-width="2" d="M-5 -4H5V5H-5ZM-5 -1H5M-3 -6V-3M3 -6V-3"/>' : '<path d="M0 -5V1M0 4V4.5" stroke="#402811" stroke-linecap="round" stroke-width="2.5"/>'}`,
+        action,
+        r.area + " · " + r.title + (late ? " · Overdue " + late : ""),
+        late
+          ? `<circle class="late-clock" r="11.5" fill="${color}" stroke="${chosen === r ? "white" : "#471823"}" stroke-width="2"/><path d="M0 -6V0L4 3" fill="none" stroke="#340d1a" stroke-linecap="round" stroke-width="2.4"/>`
+          : `<circle r="10.5" fill="${color}" stroke="${chosen === r ? "white" : "#0c2030"}" stroke-width="2"/>${r.planned ? '<path fill="none" stroke="#113757" stroke-width="2" d="M-5 -4H5V5H-5ZM-5 -1H5M-3 -6V-3M3 -6V-3"/>' : '<path d="M0 -5V1M0 4V4.5" stroke="#402811" stroke-linecap="round" stroke-width="2.5"/>'}`,
       );
+      if (hit && late) overruns.push({ hit, late, action });
     }
     for (const [[a, b], v, action] of labels) {
       const wide = !regional || this.zoom >= 3;
@@ -946,6 +991,44 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       const [u, vv] = pos;
       tags.push(
         `<g data-a="${action}" transform="translate(${u} ${vv})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="8" fill="#071d30" fill-opacity=".94" stroke="#317278"/>${wide ? `<text class="mapname" y="-4">${esc(v.name)}</text>` : ""}<text class="mapval" y="${wide ? 13 : 5}">${pct(v.percent)}</text></g>`,
+      );
+    }
+    // Reserve room for all pins and dam levels before placing optional time labels.
+    for (const {
+      hit: [a, b],
+      late,
+      action,
+    } of overruns) {
+      const w = 22 + late.length * 8,
+        h = 23,
+        dx = w / 2 + 16;
+      const candidates = [
+        [-dx, 0],
+        [dx, 0],
+        [0, 28],
+        [0, -28],
+        [-dx, 17],
+        [dx, 17],
+        [-dx, -17],
+        [dx, -17],
+      ];
+      const pos =
+        place(a, b, w + 3, h + 3, candidates, true) ||
+        place(
+          a,
+          b,
+          w + 3,
+          h + 3,
+          offsets.filter(([x, y]) => Math.hypot(x, y) < 130),
+          true,
+        );
+      if (!pos) continue;
+      const [u, v] = pos;
+      lines.push(
+        `<path d="M${a} ${b}L${u} ${v}" stroke="#ff98a2" stroke-width="1.6"/>`,
+      );
+      tags.push(
+        `<g class="late-label" data-a="${action}" transform="translate(${u} ${v})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="7" fill="#401727" stroke="#ff8290"/><text y="5">${late.startsWith("<") ? "" : "+"}${esc(late)}</text></g>`,
       );
     }
     const towns = regional
@@ -1015,7 +1098,10 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       ...(home ? [["home", "home", null]] : []),
     ];
     const toggles = `<div role="group" aria-label="Map layers" class="pinbar">${layers.map(([k, ic, count]) => `<button data-a="pins:${k}" class="filter ${k === "planned" ? "blue" : k === "incidents" ? "amber" : ""}" aria-pressed="${!this.hiddenPins.has(k)}" aria-label="${pinLabels[k]}" title="Toggle ${pinLabels[k].toLowerCase()}">${icon(ic, 16)}<span>${k === "planned" ? "Planned" : pinLabels[k]}</span>${count == null ? "" : `<b>${count}</b>`}<i>${this.hiddenPins.has(k) ? "" : icon("check", 12)}</i></button>`).join("")}</div>`;
-    return `${toggles}<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
+    const key = overruns.length
+      ? `<div class="late-key">${icon("clock", 15)} <b>${overruns.length} overdue</b> · Time past estimated end</div>`
+      : "";
+    return `${toggles}${key}<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
     <image href="${regional ? `${root}za.webp` : `${root}cape.webp`}" x="${xy(mid)[0] - (span / 2) * s}" y="${xy(mid)[1] - (span / 2) * s}" width="${span * s}" height="${span * s}"/>
     ${bounds.join("")}${lines.join("")}${tags.join("")}${pins.join("")}</g></svg>
     <div class="bearing">↑ N &nbsp; · &nbsp; ${regional ? "DWS WEEKLY" : "CAPE TOWN"}</div><div class="zoom"><button data-a="zoom:1.8" aria-label="Zoom in">+</button><button data-a="zoom:0.55" aria-label="Zoom out">−</button><button data-a="zoom:reset" aria-label="Reset zoom">${icon("target")}</button></div></div>
@@ -1155,6 +1241,7 @@ ${
       this.el.innerHTML = `<div class="panel">Water Watch ZA · ${esc(this.error || (this.key ? "Loading…" : "Check the integration and connection"))} ${this.key && this.error ? '<button data-a="retry">Retry</button>' : ""}</div>`;
       return;
     }
+    this.now = Date.now();
     this.f = d.feeds;
     let views = Object.keys(tabs).filter((k) => d.city || k !== "work");
     if (!views.includes(this.tab)) this.tab = "overview";
