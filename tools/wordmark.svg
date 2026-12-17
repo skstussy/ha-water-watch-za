@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 822 128" width="822" height="128" role="img" aria-label="Water Watch ZA">
+<!-- The exporter inserts the vector icon here. Lettering uses original paths so no fonts are required. -->
+<g id="symbol"></g>
+<defs>
+  <path id="w" d="M0 28h16l13 50 14-50h14l14 50 13-50h16L79 101H63L50 55 37 101H21Z"/>
+  <path id="a" fill-rule="evenodd" d="M43 47h14v54H43v-6q-6 8-17 8C11 103 0 91 0 74S11 45 26 45q11 0 17 8ZM29 59C10 59 10 89 29 89C48 89 48 59 29 59Z"/>
+  <path id="t" d="M8 32 23 28V47H37V60H23V81Q23 91 37 87V100Q8 108 8 82V60H0V47H8Z"/>
+</defs>
+<g fill="#0b243e">
+  <use href="#w" x="141"/>
+  <use href="#a" x="238"/>
+  <use href="#t" x="301"/>
+  <path fill-rule="evenodd" d="M356 79Q360 97 382 85L391 94Q382 103 369 103C330 103 331 45 368 45Q396 45 395 79ZM356 68H380C379 54 359 54 356 68Z"/>
+  <path d="M402 47h14v9Q421 45 434 46V61Q417 60 417 78V101H402Z"/>
+  <use href="#w" x="451"/>
+  <use href="#a" x="548"/>
+  <use href="#t" x="611"/>
+  <path d="M702 60L689 67C682 52 665 59 665 74S683 96 690 81L702 88C690 114 650 104 650 74C650 44 690 34 702 60Z"/>
+  <path d="M708 25H723V53Q728 45 740 45Q759 45 759 68V101H744V71Q744 59 735 59Q723 59 723 73V101H708Z"/>
+</g>
+<rect x="768" y="27" width="54" height="36" rx="10" fill="#007961"/>
+<path fill="#fff" fill-rule="evenodd" d="M776 36H793V40L782 50H793V54H776V50L787 40H776ZM795 54L802 36H807L815 54H810L809 51H801L800 54ZM802 47H807L804.5 40Z"/>
+</svg>

@@ -1,5 +1,9 @@
-<p align="center"><img src="custom_components/ha_water_watch_za/brand/icon.png" alt="" width="94"></p>
-<h1 align="center">Water Watch ZA</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/ha_water_watch_za/brand/dark_logo.png">
+    <img src="custom_components/ha_water_watch_za/brand/logo.png" alt="Water Watch ZA" width="470">
+  </picture>
+</h1>
 <p align="center">South African water information for Home Assistant</p>
 
 <p align="center">

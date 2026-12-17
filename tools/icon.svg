@@ -1,12 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Water Watch ZA">
 <defs>
-<linearGradient id="sea" x2=".75" y2="1"><stop stop-color="#123d58"/><stop offset="1" stop-color="#061322"/></linearGradient>
-<linearGradient id="fall" x2=".3" y2="1"><stop stop-color="#9cfff3"/><stop offset="1" stop-color="#18ceec"/></linearGradient>
-<linearGradient id="pool" x2=".9" y2=".8"><stop stop-color="#52fde0"/><stop offset="1" stop-color="#2193ff"/></linearGradient>
+  <linearGradient id="mark-tide" x1="0" y1="0" x2=".65" y2="1"><stop stop-color="#28d6ff"/><stop offset=".5" stop-color="#1289ee"/><stop offset="1" stop-color="#1745b9"/></linearGradient>
+  <linearGradient id="mark-river" x2=".85" y2=".65"><stop stop-color="#03a16b"/><stop offset="1" stop-color="#00c7a1"/></linearGradient>
+  <linearGradient id="mark-sun" x2=".4" y2=".9"><stop stop-color="#ff7146"/><stop offset="1" stop-color="#f53944"/></linearGradient>
+  <clipPath id="mark-drop"><path d="M61 3 Q64 0 67 3 C77 17 115 48 115 76 A51 51 0 0 1 13 76 C13 48 51 17 61 3Z"/></clipPath>
 </defs>
-<rect x="2" y="2" width="124" height="124" rx="32" fill="url(#sea)" stroke="#245776" stroke-width="2"/>
-<path d="M64 13C46 36 28 53 26 74Q43 57 61 65Q84 76 101 64C96 49 78 29 64 13Z" fill="url(#fall)"/>
-<path d="M26 81Q43 65 63 73T102 72Q104 83 99 90Q81 99 62 90T30 94Q27 88 26 81Z" fill="url(#pool)"/>
-<path d="M35 100Q46 90 62 98T94 99C79 118 51 118 35 100Z" fill="url(#pool)"/>
-<path d="M46 56L61 36" stroke="white" stroke-width="5" stroke-linecap="round" opacity=".75"/>
+<g clip-path="url(#mark-drop)">
+  <path fill="#fff" d="M0 0h128v128H0z"/>
+  <path fill="url(#mark-sun)" d="M15 0H128V38C96 69 68 19 15 17Z"/>
+  <path fill="url(#mark-tide)" d="M17 128C60 48 104 119 128 53V128Z"/>
+  <path fill="#0c2a43" d="M0 20 58 61 0 123Z"/>
+  <path fill="#ffbf24" d="M11 31 56 63Q32 73 9 107L9 92Q19 76 36 65L11 47Z"/>
+  <path fill="url(#mark-river)" d="M20 25C67 24 92 76 121 47 107 105 63 44 18 113L13 98Q26 77 47 64L17 44Z"/>
+  <path fill="#42dcff" d="M37 123C70 94 103 124 118 80Q106 110 75 104Q53 102 37 123Z"/>
+</g>
 </svg>
