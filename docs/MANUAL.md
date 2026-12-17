@@ -35,6 +35,12 @@ For a large desktop view, set the section width to **Double** and use the card's
 | Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
 | My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. Consumption displays the selected sensor directly, so choose a daily meter if you want daily totals. |
 
+### Choose what appears on the map
+
+Tap **Dams**, **Incidents**, **Planned** or **Home** above the map. A check mark means the layer is visible. Hiding a layer also hides its labels or affected areas. Counts refer to mapped items in the current selection, including those outside the visible area. Home appears only if you have enabled the optional home marker in the integration settings. Hiding the marker on the card does not remove its coordinates from the sensor. Filtering pins leaves the notice list, notifications and polling unchanged. Choosing a specific dam or using **Show on map** reveals its layer.
+
+To save a default, edit the dashboard card and choose **Cape Town opening map** and **Map layers hidden on opening**. Save the card. For an incidents view, choose **City close-up** and hide **Dams** and **Planned work**. For a reservoir view, choose **Western Cape** and hide **Incidents** and **Planned work**. You can use two copies of the card with different defaults on the same dashboard. Set **Opening view** to **Live map** to open directly on the map.
+
 Every profile has a map. Provincial maps show the selected report's dams and a selectable index below it. Zoom to reveal more labels. Municipal event tracking and Maintenance are available for Cape Town only. The Gauteng, Eastern Cape and KwaZulu-Natal overviews link to official municipal pages. The card uses published notices. Service areas are approximate and crews may update forecasts late. A forecast that has passed stays visible until the provider closes or removes the notice.
 
 ## Local supply status and history

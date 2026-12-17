@@ -24,6 +24,12 @@ const tabs = {
   dams: "Dams",
   home: "My water",
 };
+const pinLabels = {
+  dams: "Dams",
+  incidents: "Incidents",
+  planned: "Planned work",
+  home: "Home",
+};
 const sensors = {
   tank: "Tank level (%)",
   usage: "Daily consumption",
@@ -122,6 +128,8 @@ class Editor extends HTMLElement {
         tab: "Opening view",
         ...sensors,
         compact: "Compact overview",
+        hidden_layers: "Map layers hidden on opening",
+        map_view: "Cape Town opening map",
         capacity: "Tank capacity (litres)",
         average: "Average daily use sensor (L or m³ per day)",
         typical: "Typical daily use (L/day if no average sensor)",
@@ -142,6 +150,32 @@ class Editor extends HTMLElement {
           },
         },
         { name: "compact", selector: { boolean: {} } },
+        {
+          name: "map_view",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "combined", label: "City & six dams" },
+                { value: "city", label: "City close-up" },
+                { value: "province", label: "Western Cape" },
+              ],
+            },
+          },
+        },
+        {
+          name: "hidden_layers",
+          selector: {
+            select: {
+              multiple: true,
+              mode: "dropdown",
+              options: Object.entries(pinLabels).map(([value, label]) => ({
+                value,
+                label,
+              })),
+            },
+          },
+        },
         {
           name: "capacity",
           selector: { number: { min: 1, max: 10000000, step: 1, mode: "box" } },
@@ -208,6 +242,9 @@ class Water extends HTMLElement {
     this.c = c;
     this.tab = c.tab || "overview";
     this.expanded = false;
+    this.hiddenPins = new Set(c.hidden_layers || []);
+    this.regionalMap = c.map_view === "province";
+    this.closeUp = c.map_view === "city";
     this.wide = this.tab === "map";
     this.paint();
   }
@@ -500,6 +537,23 @@ class Water extends HTMLElement {
   click(a) {
     if (!a) return;
     let [cmd, val] = a.split(":");
+    if (cmd === "pins") {
+      if (this.hiddenPins.has(val)) this.hiddenPins.delete(val);
+      else this.hiddenPins.add(val);
+      if (val === "dams") {
+        this.station = null;
+        this.dam = null;
+      }
+      if (
+        this.selected &&
+        this.all.some(
+          (r) =>
+            r.id === this.selected &&
+            val === (r.planned ? "planned" : "incidents"),
+        )
+      )
+        this.selected = 0;
+    }
     if (cmd === "layer") {
       this.regionalMap = val === "2";
       this.closeUp = val === "1";
@@ -510,6 +564,7 @@ class Water extends HTMLElement {
       this.dam = null;
     }
     if (cmd === "station") {
+      this.hiddenPins.delete("dams");
       this.el.querySelector(".map")?.scrollIntoView({ block: "nearest" });
       const v = this.f.province.dams[Number(val)];
       this.station = v.station;
@@ -525,7 +580,10 @@ class Water extends HTMLElement {
       let n = Object.keys(this.data.sites || {})[Number(val)];
       this.dam = n;
       if (cmd === "finddam" || this.tab === "map") {
-        if (cmd === "finddam") this.scrollIntoView({ block: "start" });
+        if (cmd === "finddam") {
+          this.hiddenPins.delete("dams");
+          this.scrollIntoView({ block: "start" });
+        }
         this.tab = "map";
         this.selected = 0;
         this.focusPoint = this.data.sites[n];
@@ -551,8 +609,8 @@ class Water extends HTMLElement {
       this.selected = 0;
       this.zoom = 1;
       this.wide = val === "map";
-      this.regionalMap = false;
-      this.closeUp = false;
+      this.regionalMap = this.c.map_view === "province";
+      this.closeUp = this.c.map_view === "city";
       this.station = null;
     }
     if (cmd === "scope") {
@@ -561,6 +619,11 @@ class Water extends HTMLElement {
       this.zoom = 1;
     }
     if (cmd === "locate") {
+      this.hiddenPins.delete(
+        this.all.find((r) => r.id === Number(val))?.planned
+          ? "planned"
+          : "incidents",
+      );
       this.tab = "map";
       this.regionalMap = false;
       this.closeUp = true;
@@ -809,11 +872,11 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     for (let r = 27; r < 190; r += 25)
       for (let a = 0; a < 6.27; a += 24 / r)
         offsets.push([Math.cos(a) * r, Math.sin(a) * r]);
-    if (home && visible(xy(home))) {
+    if (!this.hiddenPins.has("home") && home && visible(xy(home))) {
       const [a, b] = xy(home);
       boxes.push([a - 14, b - 14, a + 14, b + 14]);
       pins.push(
-        `<g transform="translate(${a} ${b})"><circle r="14" fill="#062238" stroke="#7effde" stroke-width="1.6"/><path d="M0 -8 9 0H6V7H-6V0H-9Z" fill="#86ffe8"/></g>`,
+        `<g class="homepin" transform="translate(${a} ${b})"><circle r="14" fill="#062238" stroke="#7effde" stroke-width="1.6"/><path d="M0 -8 9 0H6V7H-6V0H-9Z" fill="#86ffe8"/></g>`,
       );
     }
     const marker = (p, action, title, shape) => {
@@ -831,7 +894,7 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     };
     const labels = [];
     dams.forEach((v, i) => {
-      if (!v.point) return;
+      if (!v.point || this.hiddenPins.has("dams")) return;
       const action = (regional ? "station:" : "dam:") + i,
         title = v.name + " · " + pct(v.percent);
       const hit = marker(
@@ -845,7 +908,8 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     const bounds = [];
     for (const r of rows) {
       const p = center(r);
-      if (!p) continue;
+      if (!p || this.hiddenPins.has(r.planned ? "planned" : "incidents"))
+        continue;
       const color = r.planned ? "#81caff" : "#ffc071";
       bounds.push(
         `<path fill="${color}" fill-rule="evenodd" fill-opacity=".2" stroke="${color}" stroke-width="1.8" d="${r.rings.map((ring) => "M" + ring.map(xy).join(" ") + "Z").join("")}" data-a="item:${r.id}"/>`,
@@ -932,12 +996,30 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     const unmapped =
       rows.filter((r) => !center(r)).length +
       dams.filter((v) => !v.point).length;
-    return `<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
+    const layers = [
+      ["dams", "drop", dams.filter((v) => v.point).length],
+      ...(this.data.city
+        ? [
+            [
+              "incidents",
+              "alert",
+              rows.filter((r) => !r.planned && center(r)).length,
+            ],
+            [
+              "planned",
+              "work",
+              rows.filter((r) => r.planned && center(r)).length,
+            ],
+          ]
+        : []),
+      ...(home ? [["home", "home", null]] : []),
+    ];
+    const toggles = `<div role="group" aria-label="Map layers" class="pinbar">${layers.map(([k, ic, count]) => `<button data-a="pins:${k}" class="filter ${k === "planned" ? "blue" : k === "incidents" ? "amber" : ""}" aria-pressed="${!this.hiddenPins.has(k)}" aria-label="${pinLabels[k]}" title="Toggle ${pinLabels[k].toLowerCase()}">${icon(ic, 16)}<span>${k === "planned" ? "Planned" : pinLabels[k]}</span>${count == null ? "" : `<b>${count}</b>`}<i>${this.hiddenPins.has(k) ? "" : icon("check", 12)}</i></button>`).join("")}</div>`;
+    return `${toggles}<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
     <image href="${regional ? `${root}za.webp` : `${root}cape.webp`}" x="${xy(mid)[0] - (span / 2) * s}" y="${xy(mid)[1] - (span / 2) * s}" width="${span * s}" height="${span * s}"/>
     ${bounds.join("")}${lines.join("")}${tags.join("")}${pins.join("")}</g></svg>
     <div class="bearing">↑ N &nbsp; · &nbsp; ${regional ? "DWS WEEKLY" : "CAPE TOWN"}</div><div class="zoom"><button data-a="zoom:1.8" aria-label="Zoom in">+</button><button data-a="zoom:0.55" aria-label="Zoom out">−</button><button data-a="zoom:reset" aria-label="Reset zoom">${icon("target")}</button></div></div>
-    <div class="legend"><span>${icon("drop", 15)} ${dams.filter((v) => v.point).length} dams</span>${this.data.city ? `<span class="amber">${icon("alert", 15)} ${rows.filter((r) => !r.planned).length} incidents</span><span class="blue">${icon("work", 15)} ${rows.filter((r) => r.planned).length} planned</span>` : ""}${unmapped ? `<span>${unmapped} unmapped</span>` : ""}</div>
-    <small>Drag to pan · Lines connect offset pins · Mapzen / USGS / NOAA</small>`;
+    <div class="map-note"><small>${layers.every(([key]) => this.hiddenPins.has(key)) ? "All layers hidden · Tap a layer to show pins" : unmapped ? unmapped + " unmapped · See list below" : "Tap layers to filter pins"} · Drag to pan</small><small>Mapzen / USGS / NOAA</small></div>`;
   }
   reservoirs(dams) {
     return `<div class="dams">${(dams || [])

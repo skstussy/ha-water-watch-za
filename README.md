@@ -22,7 +22,7 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 ## New in 0.2.0
 
-- See water notices and six dam levels together on the Cape Town map. Drag to pan, open a pin or switch to the Western Cape station map. All nine provincial profiles include a dam map.
+- See water notices and six dam levels together on the Cape Town map. Toggle dams, incidents, planned work and your optional home marker independently. Save a starting view and hidden layers in the visual editor. All nine provincial profiles include a dam map.
 - Compare dated weekly readings and changes in percentage points. For repeated dam names, inspect the station IDs and secondary readings.
 - Check recent incidents and observed notice time, send a test alert to your own phone and turn on an optional seven-day rainfall outlook near the six city dams.
 - Calculate litres and days remaining from your own tank sensor. Switch on the compact layout for a smaller dashboard.

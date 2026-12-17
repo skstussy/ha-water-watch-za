@@ -34,6 +34,23 @@ def test_card(tmp_path):
         click("log")
         click("tab:map")
         click("layer:0")
+        assert p.locator(".map .mapval").count() == 6
+        click("pins:dams")
+        assert p.locator(".damdot, .mapval").count() == 0
+        assert p.locator(".row").count() == 4
+        assert p.locator('.map .pin[data-a^="item:"]').count() == 4
+        click("pins:incidents")
+        assert p.locator('.map .pin[data-a^="item:"]').count() == 2
+        click("pins:planned")
+        assert p.locator(".map .pin").count() == 0
+        assert p.locator(".homepin").count() == 1
+        click("pins:home")
+        assert p.locator(".homepin").count() == 0
+        assert "All layers hidden" in p.locator(".map-note").inner_text()
+        click("pins:dams")
+        click("pins:incidents")
+        click("pins:planned")
+        click("pins:home")
         assert p.locator(".damdot").count() == 6
         p.locator(".damdot").nth(2).click()
         assert "Voëlvlei" in p.locator(".rainfall").inner_text()
@@ -75,6 +92,13 @@ def test_card(tmp_path):
         assert "DWS weekly" in p.locator("main").inner_text()
         p.evaluate("""() => {mock.feeds.unplanned=null;card.click("tab:overview")}""")
         assert p.locator(".warning").is_visible()
+        p.evaluate("card.setConfig({...card.c,tab:'map',map_view:'city',hidden_layers:['dams']})")
+        assert p.locator('[data-a="layer:1"]').get_attribute("aria-pressed") == "true"
+        click("layer:0")
+        assert p.locator(".damdot").count() == 0
+        p.evaluate(
+            "card.setConfig({...card.c,tab:'overview',hidden_layers:[],map_view:'combined'})"
+        )
         p.evaluate(
             """() => {mock.city=false;mock.provinceName="Gauteng";mock.feeds={province:mock.feeds.province};card.paint()}"""
         )
@@ -88,7 +112,7 @@ def test_card(tmp_path):
             p.evaluate(
                 """() => { const editor=card.constructor.getConfigElement(); editor.setConfig(card.c); editor.hass=card.h;return editor.querySelector("ha-form").schema.length }"""
             )
-            == 11
+            == 13
         )
         p.evaluate("card.setConfig({...card.c,compact:true})")
         assert p.locator(".compact").count() == 1
