@@ -1,0 +1,49 @@
+"""Generate the matching English UI strings."""
+
+import json
+from pathlib import Path
+
+from custom_components.ha_water_watch_za.const import TRIGGERS
+
+base = Path("custom_components/ha_water_watch_za")
+region = {
+    "title": "Choose coverage",
+    "description": "Choose Cape Town for municipal alerts and six main dams. Provincial views show the DWS weekly storage report. Household readings work in every region.",
+    "data": {"region": "Coverage"},
+}
+settings = {
+    "title": "{region}",
+    "description": "{advice} Slower refresh settings reduce public service requests.",
+    "data": {
+        "suburbs": "Watch suburbs",
+        "radius": "Also include incidents within this many km of home",
+        "marker": "Show approximate home on the map",
+        "threshold": "Low storage alert below (%)",
+        "planned": "Planned work refresh (minutes)",
+        "unplanned": "Unplanned incident refresh (seconds)",
+        "storage": "Cape Town dam refresh (minutes)",
+        "restriction": "Restriction refresh (minutes)",
+        "province": "DWS report refresh (minutes)",
+    },
+    "data_description": {
+        "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
+        "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
+        "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
+        "threshold": "Triggers when the selected region crosses below the threshold.",
+    },
+}
+errors = {"choose_area": "Select at least one suburb or enter a non-zero radius."}
+labels = {
+    "title": "Water Watch ZA",
+    "config": {
+        "step": {"user": region, "settings": settings},
+        "error": errors,
+        "abort": {
+            "already_configured": "Water Watch ZA is configured. Use Configure to change coverage."
+        },
+    },
+    "options": {"step": {"init": region, "settings": settings}, "error": errors},
+    "device_automation": {"trigger_type": TRIGGERS},
+}
+for f in ("strings.json", "translations/en.json"):
+    (base / f).write_text(json.dumps(labels, ensure_ascii=False, indent=2) + "\n", encoding="utf8")

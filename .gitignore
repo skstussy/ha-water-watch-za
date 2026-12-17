@@ -1,0 +1,15 @@
+.venv/
+.uv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env*
+*.zip
+.DS_Store
+.vscode/
+.idea/
+dist/
+node_modules/

@@ -1,0 +1,208 @@
+"""Water Watch ZA. One set of coordinators shared by every card."""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from pathlib import Path
+
+from .const import DOMAIN, INTERVALS, NAME, PROVINCES
+from .model import Transitions, instant
+from .providers import Client, Down
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup(hass, config):
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from .notifications import setup
+
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
+    )
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.1.0")
+    hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
+        async_get_clientsession(hass)
+    )
+    await setup(hass)
+    return True
+
+
+class Runtime:
+    def __init__(self, hass, entry):
+        self.entry = entry
+        self.hass = hass
+        self.options = entry.options or entry.data
+        self.city = self.options["region"] == "CPT"
+        self.point = (hass.config.longitude, hass.config.latitude)
+        self.feeds = {}
+        self.events = Transitions()
+        self.updated = {}
+        self.failures = {}
+        self.retry = {}
+        self.revision = 0
+
+    def get(self, src):
+        c = self.feeds.get(src)
+        return c.data if c and c.last_update_success else None
+
+    def value(self, key):
+        if key == "health":
+            return sum(self.get(k) is not None for k in self.feeds)
+        if key == "overview":
+            if not self.city:
+                return "Provincial"
+            totals = [self.value(k) for k in ("planned", "unplanned")]
+            return (
+                "Checking" if None in totals else ("Notices" if sum(totals) else "No local notices")
+            )
+        if key in ("storage", "province", "restriction"):
+            data = self.get(key)
+            return data.get("level" if key == "restriction" else "percent") if data else None
+        group = "planned" if key == "next_start" else "unplanned" if key == "forecast" else key
+        rows = self.get(group)
+        if rows is None:
+            return None
+        rows = [r for r in rows if r["local"] and not r["closed"]]
+        if key in ("planned", "unplanned"):
+            return len(rows)
+        field = "start" if key == "next_start" else "end"
+        now = datetime.now(UTC)
+        return min((t for r in rows if (t := instant(r[field])) and t > now), default=None)
+
+    def dashboard(self):
+        province = "WC" if self.city else self.options["region"]
+        return {
+            "city": self.city,
+            "provinceName": PROVINCES[province],
+            "region": self.options["region"],
+            "suburbs": self.options.get("suburbs", []),
+            "radius": self.options.get("radius", 0),
+            "home": [round(x, 3) for x in self.point] if self.options.get("marker") else None,
+            "threshold": self.options.get("threshold", 50),
+            "feeds": {src: self.get(src) for src in self.feeds},
+            "usage": self.hass.data[DOMAIN].usage(),
+            "health": {
+                src: dict(
+                    last=self.updated.get(src),
+                    retry=self.retry.get(src),
+                    minutes=c.update_interval.total_seconds() / 60,
+                    ok=self.get(src) is not None,
+                    error=self.failures.get(src),
+                )
+                for src, c in self.feeds.items()
+            },
+        }
+
+    async def read(self, src):
+        from homeassistant.helpers.update_coordinator import UpdateFailed
+
+        try:
+            result = await self.hass.data[DOMAIN].read(src, self.options, self.point)
+        except (
+            Down,
+            TypeError,
+            KeyError,
+            IndexError,
+            ValueError,
+            AttributeError,
+            OverflowError,
+        ) as exc:
+            msg = str(exc) if isinstance(exc, Down) else "Unexpected provider data"
+            self.failures[src] = msg
+            retry = getattr(exc, "retry", None)
+            if retry:
+                retry = max(retry, self.feeds[src].update_interval.total_seconds())
+            self.retry[src] = (
+                datetime.now(UTC)
+                + timedelta(seconds=retry or self.feeds[src].update_interval.total_seconds())
+            ).isoformat()
+            raise UpdateFailed(msg, retry_after=retry) from exc
+        self.updated[src] = datetime.now(UTC).isoformat()
+        self.failures.pop(src, None)
+        self.retry.pop(src, None)
+        return result
+
+    def dispatch(self, events):
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        from .notifications import send
+
+        if events:
+            for kind, row in events:
+                if row.get("local", True):
+                    async_dispatcher_send(self.hass, DOMAIN + "_event", kind, row)
+            self.entry.async_create_background_task(
+                self.hass, send(self.hass, self, events), "Water alerts"
+            )
+
+    def changed(self, src):
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        data = self.get(src)
+        if data is not None and not (src == "province" and self.city):
+            self.dispatch(
+                self.events.update(src, data, datetime.now(UTC), self.options.get("threshold", 50))
+            )
+        self.revision += 1
+        async_dispatcher_send(self.hass, DOMAIN + "_updated")
+
+    def tick(self, now):
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        if self.get("planned") is not None:
+            self.dispatch(self.events.reminders(now))
+            async_dispatcher_send(self.hass, DOMAIN + "_clock")
+
+
+async def async_setup_entry(hass, entry):
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_track_time_interval
+    from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+    runtime = entry.runtime_data = Runtime(hass, entry)
+    sources = list(INTERVALS) + ["history"] if runtime.city else ["province"]
+
+    @callback
+    def on_change(src):
+        runtime.changed(src)
+
+    @callback
+    def minute(now):
+        runtime.tick(now)
+
+    for src in sources:
+        default, minimum, *_ = INTERVALS.get(src, (1440, 1440))
+        interval = max(minimum, runtime.options.get(src, default))
+        coord = runtime.feeds[src] = DataUpdateCoordinator(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{NAME} {src}",
+            update_method=partial(runtime.read, src),
+            update_interval=timedelta(seconds=interval)
+            if src == "unplanned"
+            else timedelta(minutes=interval),
+        )
+        entry.async_on_unload(coord.async_add_listener(partial(on_change, src)))
+    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    if runtime.city:
+        entry.async_on_unload(async_track_time_interval(hass, minute, timedelta(minutes=1)))
+    for src, c in runtime.feeds.items():
+        entry.async_create_background_task(hass, c.async_refresh(), f"Water Watch {src}")
+    return True
+
+
+async def async_unload_entry(hass, entry):
+    return await hass.config_entries.async_unload_platforms(entry, ["sensor"])
+
+
+async def async_remove_entry(hass, entry):
+    from .notifications import PREFS
+
+    if PREFS in hass.data:
+        store, items = hass.data[PREFS]
+        items.clear()
+        await store.async_remove()

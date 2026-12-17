@@ -1,0 +1,89 @@
+{
+  "title": "Water Watch ZA",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose coverage",
+        "description": "Choose Cape Town for municipal alerts and six main dams. Provincial views show the DWS weekly storage report. Household readings work in every region.",
+        "data": {
+          "region": "Coverage"
+        }
+      },
+      "settings": {
+        "title": "{region}",
+        "description": "{advice} Slower refresh settings reduce public service requests.",
+        "data": {
+          "suburbs": "Watch suburbs",
+          "radius": "Also include incidents within this many km of home",
+          "marker": "Show approximate home on the map",
+          "threshold": "Low storage alert below (%)",
+          "planned": "Planned work refresh (minutes)",
+          "unplanned": "Unplanned incident refresh (seconds)",
+          "storage": "Cape Town dam refresh (minutes)",
+          "restriction": "Restriction refresh (minutes)",
+          "province": "DWS report refresh (minutes)"
+        },
+        "data_description": {
+          "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
+          "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
+          "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
+          "threshold": "Triggers when the selected region crosses below the threshold."
+        }
+      }
+    },
+    "error": {
+      "choose_area": "Select at least one suburb or enter a non-zero radius."
+    },
+    "abort": {
+      "already_configured": "Water Watch ZA is configured. Use Configure to change coverage."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose coverage",
+        "description": "Choose Cape Town for municipal alerts and six main dams. Provincial views show the DWS weekly storage report. Household readings work in every region.",
+        "data": {
+          "region": "Coverage"
+        }
+      },
+      "settings": {
+        "title": "{region}",
+        "description": "{advice} Slower refresh settings reduce public service requests.",
+        "data": {
+          "suburbs": "Watch suburbs",
+          "radius": "Also include incidents within this many km of home",
+          "marker": "Show approximate home on the map",
+          "threshold": "Low storage alert below (%)",
+          "planned": "Planned work refresh (minutes)",
+          "unplanned": "Unplanned incident refresh (seconds)",
+          "storage": "Cape Town dam refresh (minutes)",
+          "restriction": "Restriction refresh (minutes)",
+          "province": "DWS report refresh (minutes)"
+        },
+        "data_description": {
+          "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
+          "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
+          "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
+          "threshold": "Triggers when the selected region crosses below the threshold."
+        }
+      }
+    },
+    "error": {
+      "choose_area": "Select at least one suburb or enter a non-zero radius."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "incident": "New local incident",
+      "planned": "New planned work",
+      "day": "Maintenance in 24 hours",
+      "hour": "Maintenance in one hour",
+      "crew": "Crew on site",
+      "forecast": "Forecast end changed",
+      "resolved": "City reports resolved or closed",
+      "low": "Storage falls below threshold",
+      "restriction": "Restriction level changed"
+    }
+  }
+}

@@ -1,0 +1,75 @@
+<p align="center"><img src="custom_components/ha_water_watch_za/brand/icon.png" alt="" width="94"></p>
+<h1 align="center">Water Watch ZA</h1>
+<p align="center">South African water information for Home Assistant</p>
+
+<p align="center">
+<a href="https://github.com/skstussy/ha-water-watch-za/releases/latest"><img src="https://img.shields.io/github/v/release/skstussy/ha-water-watch-za?color=087f85" alt="Latest release"></a>
+<a href="https://github.com/skstussy/ha-water-watch-za/actions/workflows/validate.yml"><img src="https://github.com/skstussy/ha-water-watch-za/actions/workflows/validate.yml/badge.svg" alt="Validation"></a>
+<a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-water-watch-za&category=integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5" alt="Open in HACS"></a>
+</p>
+
+Check the dams that supply your region, follow Cape Town maintenance and see your own tank and meter readings in one dashboard. Free to use, with a visual setup flow, a bundled card and no API keys or YAML.
+
+[Installation](#install) · [User manual](docs/MANUAL.md) · [Data sources](docs/SOURCES.md) · [Releases](https://github.com/skstussy/ha-water-watch-za/releases)
+
+<p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
+
+*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.1.0/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
+
+## Coverage
+
+| Feature | Cape Town | All nine provincial profiles |
+| --- | --- | --- |
+| Weekly DWS storage, individual reported dams and comparisons | Western Cape included | Selected province |
+| Low storage trigger and Companion App alerts | Six major dams combined | Provincial total |
+| Tank, consumption, pressure, flow and leak readings | Optional | Optional |
+| City water and sanitation notices, affected areas and map | Yes | Cape Town profile only |
+| Maintenance countdowns, crew and estimated end updates | Yes | Cape Town profile only |
+| Six-dam history and reported restriction level | Yes | Cape Town profile only |
+
+Choose one shared profile per Home Assistant instance. The provincial options are Eastern Cape, Free State, Gauteng, KwaZulu-Natal, Limpopo, Mpumalanga, Northern Cape, North West and Western Cape. To see City service alerts, choose **Cape Town**.
+
+## Install
+
+Use Home Assistant Core 2026.4 or later. Internet access is needed for the public feeds.
+
+1. [Open the repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-water-watch-za&category=integration) or open HACS → **⋮ → Custom repositories**. Add `https://github.com/skstussy/ha-water-watch-za` as an **Integration**.
+2. Download **Water Watch ZA** and restart Home Assistant Core.
+3. Open **Settings → Devices & services → Add integration → Water Watch ZA**. Choose coverage and confirm settings.
+4. Refresh the browser. Edit a dashboard, choose **Add card → Water Watch ZA** and save. Use the visual editor to connect household sensors if you have them.
+
+For a manual installation, extract the integration ZIP from [Releases](https://github.com/skstussy/ha-water-watch-za/releases/latest) into your configuration directory. Check that `custom_components/ha_water_watch_za/manifest.json` exists there, restart Core and continue from step 3.
+
+## Make it yours
+
+- Watch several suburbs or include an area around your Home Assistant location. The map and location matching run locally.
+- Tap a notice to follow that incident on your own Companion App phone. Use the bell for recurring alerts and the source count for feed status.
+- In the automation editor, select the Water Watch ZA device and choose a trigger such as **Maintenance in one hour** or **Storage falls below threshold**.
+- The card shares one set of provider requests across dashboards. Adjust polling through the integration's **Configure** screen.
+
+<p align="center"><img src="docs/map.png" width="46%" alt="Example map of municipal notices"> <img src="docs/dams.png" width="46%" alt="Sample history and reservoir gauges"></p>
+
+## Data and reliability
+
+Independent community project. Municipal information and suburb names come from the [City of Cape Town](https://github.com/cityofcapetown/service-alerts-connector). Cape Town storage and restriction data are provided via [Water Dashboard](https://www.waterdashboard.co.za/) with credit to the **City of Cape Town**. Provincial readings come from the [Department of Water and Sanitation](https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx). See [sources, attribution and limitations](docs/SOURCES.md).
+
+An open notice can include sanitation work. A missing notice, elapsed forecast or City closure cannot establish whether a specific tap has water. Confirm restrictions with the City and use physical sensors and independent safeguards for equipment.
+
+## Contribute
+
+[Report a problem](https://github.com/skstussy/ha-water-watch-za/issues) with the version, profile, source status and steps to reproduce. Remove coordinates, device IDs, addresses and tokens. To propose another municipality, include its public notice feed and terms of use.
+
+Run the local suite with Python 3.13 or 3.14 in a virtual environment.
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m playwright install chromium --only-shell
+python -m pytest -q --ignore=tests/test_homeassistant.py
+python tools/preview.py
+```
+
+CI also runs integration tests on Home Assistant Core, Hassfest and HACS validation. Code is [MIT licensed](LICENSE). Data and terrain retain their respective terms.
+
+## Buy me a coffee
+
+If Water Watch ZA helps your household, you can support development on [Ko-fi](https://ko-fi.com/skstussy43571) or [PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU). All features are free.
