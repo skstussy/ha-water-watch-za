@@ -21,22 +21,44 @@ Set the low storage threshold, initially 50%. For Cape Town this tracks combined
 
 <img src="mobile.png" width="340" alt="Example phone layout showing simulated water notices">
 
-Choose **Edit dashboard → Add card → Water Watch ZA**. The card registers automatically. The pencil editor lets you choose a title, starting tab and optional household entities.
+To add a dedicated sidebar page, open **Settings → Dashboards → Add dashboard → New dashboard from scratch**. Name it **Water Watch ZA**, select a water icon, choose visibility and enable **Add to sidebar**. An existing dashboard works too.
+
+Open that page. Select **Edit dashboard → Add card → By card**, search for **Water Watch ZA** and save. If the card is missing, reload the browser after adding the integration. The dashboard template search and the entity search do not list custom cards.
+
+For a large desktop view, set the section width to **Double** and use the card's **Full width** layout with **Fit height to content**. For a small tile, enable **Compact overview** in the card editor. Tap the storage row to expand it. The editor also offers a title, starting tab and household entities.
 
 | View | How to use it |
 | --- | --- |
 | Overview | Check storage and report date. A change of +2 pp means an increase of two percentage points from last year. Cape Town shows up to three open local notices. Select the Western Cape row for the wider report. |
-| Live map | Start with your areas or tap **Show citywide**. Amber marks unplanned incidents and blue marks planned work. Select a marker or list row, then zoom for approximate boundaries. Unmapped notices remain in the list. |
+| Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Amber marks incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
 | Maintenance | Compare scheduled starts and estimated ends. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
-| Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. An asterisk marks a latest available DWS reading. Values over 100% are preserved. |
+| Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
 | My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. Consumption displays the selected sensor directly, so choose a daily meter if you want daily totals. |
 
-Live map and Maintenance appear in the Cape Town profile only. The card uses published notices. Service areas are approximate and crews may update forecasts late. A forecast that has passed stays visible until the provider closes or removes the notice.
+Every profile has a map. Provincial maps show the selected report's dams and a selectable index below it. Zoom to reveal more labels. Municipal event tracking and Maintenance are available for Cape Town only. The Gauteng, Eastern Cape and KwaZulu-Natal overviews link to official municipal pages. The card uses published notices. Service areas are approximate and crews may update forecasts late. A forecast that has passed stays visible until the provider closes or removes the notice.
+
+## Local supply status and history
+
+**Red** means an active local unplanned notice. **Amber** indicates reported work, **green** means both City feeds returned without an open match and **grey** warns of incomplete coverage. A reported incident takes priority over an incomplete feed. Colours describe service notices, which also include sanitation. Expand a notice for its elapsed time, estimated end and overdue status.
+
+Choose **30 days** to check local unplanned incident frequency and observed time. The integration stores incident identifiers, brief descriptions, areas and timestamps locally. It starts with the first successful observation after installing 0.2.0. Overlapping observations count once. Gaps after failed polls, missing notices and extended offline periods do not add duration. The list shows the latest 100 records. A closed or missing notice cannot verify supply at your property. Changing the watched areas starts a fresh history. The **Local supply notices**, **Local incidents in 30 days** and **Observed incident time in 30 days** sensors work with the visual automation editor.
+
+## Estimate your tank reserve
+
+In **Edit card** select your tank percentage sensor and enter the tank capacity in litres. Select an average daily use sensor or specify a typical number of litres per day. A selected sensor takes priority. Use litres or cubic metres per day, with supported units such as L, L/day, m³ or kL. Keep the daily consumption display separate so a meter that resets at midnight does not inflate your estimate. If your average sensor is missing, zero or invalid, the estimate is unavailable.
+
+The **My water** panel multiplies capacity by the tank fraction and divides by daily use. For example, 78% of 5,000 L gives 3,900 L, about 9.3 days at 420 L/day. This assumes a linear level sensor, usable capacity and constant use, with no refills. It does not control pumps or valves.
+
+<img src="home.png" width="560" alt="Example household water reserve and sensor readings">
+
+## Rainfall
+
+For Cape Town, choose **Configure → Cape Town → Seven-day dam rainfall outlook**. This optional feature is off by default. It requests six public coordinates together every six hours. Use **Dams** or tap a dam on the local map. Each column shows the forecast for a calendar day in SAST. These are model estimates near each dam. Catchment-wide rainfall, runoff and changes to storage require additional data.
 
 ## Set up your phone
 
 1. Sign into the Home Assistant Companion App with your own user account and allow notifications.
-2. Tap the bell on the card. Select your phone and any recurring alerts, then **Save alerts**.
+2. Tap the bell on the card. Select your phone and tap **Send test notification**. Check the phone for delivery. This leaves subscriptions unchanged and allows one test per minute per account. Choose recurring alerts, then **Save alerts**.
 3. To track just one notice, open it and tap **Follow**. Confirm your phone, leave the recurring alerts unchecked and save. This also works for citywide notices outside your selected suburbs.
 4. Reopen the bell to untick individual notices or **Turn off all**.
 
@@ -65,6 +87,7 @@ Tap the source count next to the bell for the last successful checks, polling in
 | Cape Town dams | 6 hours | 1–24 hours |
 | Restrictions | 12 hours | 1–24 hours |
 | DWS weekly report | 24 hours | 6–48 hours |
+| Optional rain forecast | 6 hours | Fixed when enabled |
 | City history | 24 hours | Fixed |
 
 The defaults schedule about 412 unplanned and 24 planned requests per day across the whole installation. For fewer checks, choose 420 seconds and 120 minutes, about 218 requests a day combined. Other providers have separate schedules. Adding cards and phones does not add provider requests.

@@ -31,7 +31,17 @@ const sensors = {
   flow: "Flow rate",
   leak: "Leak detector",
 };
+const elapsed = (m) => {
+  const n = Math.floor(Math.max(0, m));
+  return (
+    (n >= 1440 ? Math.floor(n / 1440) + "d " : "") +
+    (n >= 60 ? (Math.floor(n / 60) % 24) + "h " : "") +
+    (n % 60) +
+    "m"
+  );
+};
 const sourceNames = {
+  rain: "Rain forecast",
   unplanned: "City incidents",
   planned: "City maintenance",
   province: "DWS weekly report",
@@ -107,7 +117,15 @@ class Editor extends HTMLElement {
     if (!this.c || !this.h) return;
     if (!this.form) {
       const f = (this.form = document.createElement("ha-form"));
-      let labels = { title: "Card title", tab: "Opening view", ...sensors };
+      let labels = {
+        title: "Card title",
+        tab: "Opening view",
+        ...sensors,
+        compact: "Compact overview",
+        capacity: "Tank capacity (litres)",
+        average: "Average daily use sensor (L or m³ per day)",
+        typical: "Typical daily use (L/day if no average sensor)",
+      };
       f.computeLabel = (s) => labels[s.name];
       f.schema = [
         { name: "title", selector: { text: {} } },
@@ -123,7 +141,16 @@ class Editor extends HTMLElement {
             },
           },
         },
-        ...Object.keys(sensors).map((name) => ({
+        { name: "compact", selector: { boolean: {} } },
+        {
+          name: "capacity",
+          selector: { number: { min: 1, max: 10000000, step: 1, mode: "box" } },
+        },
+        {
+          name: "typical",
+          selector: { number: { min: 1, max: 1000000, step: 1, mode: "box" } },
+        },
+        ...[...Object.keys(sensors), "average"].map((name) => ({
           name,
           selector: {
             entity: { domain: name === "leak" ? "binary_sensor" : "sensor" },
@@ -156,8 +183,14 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.1.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.2.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
+    this.el.addEventListener("keydown", (e) => {
+      if (e.target.matches("g[data-a]") && ["Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        this.click(e.target.dataset.a);
+      }
+    });
     this.el.addEventListener("click", (e) =>
       this.click(e.target.closest("[data-a]")?.dataset.a),
     );
@@ -174,6 +207,8 @@ class Water extends HTMLElement {
   setConfig(c) {
     this.c = c;
     this.tab = c.tab || "overview";
+    this.expanded = false;
+    this.wide = this.tab === "map";
     this.paint();
   }
   set hass(h) {
@@ -200,7 +235,7 @@ class Water extends HTMLElement {
       this.request();
     } else if (
       this.tab === "home" &&
-      Object.keys(sensors).some(
+      [...Object.keys(sensors), "average"].some(
         (k) => h.states[this.c?.[k]] !== old?.states[this.c?.[k]],
       )
     )
@@ -217,7 +252,7 @@ class Water extends HTMLElement {
     clearInterval(this.timer);
   }
   getCardSize() {
-    return 10;
+    return this.c?.compact && !this.expanded ? 4 : 10;
   }
   async request(extra = {}) {
     if (this.busy) {
@@ -256,16 +291,269 @@ class Water extends HTMLElement {
   get local() {
     return this.all.filter((r) => r.local);
   }
+
+  getGridOptions() {
+    return { columns: "full", rows: "auto", min_columns: 6 };
+  }
+  tracker(r) {
+    let start = Date.parse(r.start),
+      end = Date.parse(r.end),
+      now = Date.now();
+    const timing =
+      start > now
+        ? countdown(r.start)
+        : isFinite(start)
+          ? elapsed((now - start) / 60000) + " elapsed"
+          : "Start unknown";
+    let eta = !isFinite(end)
+      ? "No end forecast"
+      : end <= now
+        ? "Overdue by " + elapsed((now - end) / 60000)
+        : "Est. " + date(r.end, true);
+    return `<div class="tracker ${end <= now ? "red" : ""}">${icon("clock", 15)} ${timing}<span>${eta}</span></div>`;
+  }
+  status() {
+    const rows = this.local,
+      urgent = rows.find(
+        (r) => !r.planned && !(Date.parse(r.start) > Date.now()),
+      );
+    const missing = !this.f.planned || !this.f.unplanned;
+    const tone = urgent
+      ? "red"
+      : missing
+        ? "gray"
+        : rows.length
+          ? "amber"
+          : "green";
+    const title = urgent
+      ? "Incident reported"
+      : missing
+        ? "Coverage incomplete"
+        : rows.length
+          ? "Work reported"
+          : "No open notices";
+    const summary = urgent || rows[0];
+    const text = summary
+      ? [summary.area, summary.title].filter(Boolean).join(" · ")
+      : missing
+        ? "Waiting for both City feeds"
+        : "No open water or sanitation notices for your areas";
+    const o = this.data.outages;
+    return (
+      `<div class="supply ${tone}"><div class="line"><span class="status-title">${icon(urgent ? "alert" : missing ? "pulse" : rows.length ? "clock" : "check")}${title}</span>
+    <button class="link" data-a="log" aria-expanded="${!!this.logs}">30 days ${icon("arrow", 14)}</button></div><small>${esc(text)}</small>${summary ? this.tracker(summary) : ""}${urgent && missing ? "<small>Partial coverage</small>" : ""}</div>` +
+      (this.logs && o
+        ? `<div class="panel journal"><div class="line"><strong>${Number(o.count)} incident${o.count === 1 ? "" : "s"}</strong><b>${elapsed(o.minutes)} observed</b></div>
+    <p>Local unplanned notices over 30 days. Overlaps count once. This measures notices seen by HA, not tap downtime.</p>
+    ${o.items.map((r) => `<div class="line entry"><span>${esc(r.area)} · ${esc(r.title)}<small>#${r.id} · ${date(new Date(r.first * 1000).toISOString(), true)} – ${date(new Date(r.last * 1000).toISOString(), true)}</small></span><small>${r.closed ? "Closed" : r.active ? "Open" : "Last seen"}</small></div>`).join("")}
+    ${o.count > o.items.length ? "<p>Latest 100 shown</p>" : ""}</div>`
+        : "")
+    );
+  }
+  reserve() {
+    if (!this.c.tank && !this.c.capacity) return "";
+    const tank = this.h.states[this.c.tank],
+      daily = this.h.states[this.c.average],
+      cap = Number(this.c.capacity),
+      level = Number(tank?.state);
+    if (
+      !tank ||
+      !tank.state.trim() ||
+      !(level >= 0 && level <= 100 && cap > 0) ||
+      !isFinite(cap) ||
+      !["%", undefined, ""].includes(tank.attributes.unit_of_measurement)
+    )
+      return '<div class="panel">Select a valid tank percentage and capacity in litres in the card editor.</div>';
+    const unit = daily?.attributes.unit_of_measurement?.trim()?.toLowerCase();
+    const factor = ["l", "l/d", "l/day", "litres", "liters"].includes(unit)
+      ? 1
+      : ["m³", "m3", "kl", "m³/d", "m³/day", "kl/day"].includes(unit)
+        ? 1000
+        : 0;
+    const rate = this.c.average
+      ? Number(daily?.state) * factor
+      : Number(this.c.typical);
+    const litres = (level * cap) / 100,
+      valid = rate > 0 && isFinite(rate);
+    const days = valid ? litres / rate : null;
+    const next =
+      this.data.city &&
+      this.local.find((r) => r.planned && Date.parse(r.start) > Date.now());
+    return `<div class="panel reserve"><div class="eyebrow">Water reserve</div><div class="line"><strong>${Math.round(litres).toLocaleString("en-ZA")} L</strong><b>${valid ? "≈ " + days.toFixed(1) + " days" : "—"}</b></div>
+    <div class="meter"><i style="width:${level}%"></i></div>
+    <small>${pct(level)} of ${esc(cap)} L · ${valid ? "At " + Number(rate.toFixed(2)) + " L/day" : this.c.average ? "Check average sensor and units" : "Set typical daily use or an average sensor"}</small>
+    ${next ? `<p>Planned work · ${date(next.start, true)} SAST. Review your reserve before work starts.</p>` : ""}</div>`;
+  }
+  municipal() {
+    const links = {
+      G: [
+        [
+          "Johannesburg Water",
+          "https://www.johannesburgwater.co.za/daily-water-notices/",
+        ],
+        ["Tshwane interruptions", "https://www.tshwane.gov.za/?cat=60"],
+      ],
+      KN: [
+        [
+          "eThekwini media notices",
+          "https://www.durban.gov.za/pages/government/media",
+        ],
+      ],
+      EC: [
+        [
+          "Nelson Mandela Bay alerts",
+          "https://www.nelsonmandelabay.gov.za/alerts",
+        ],
+      ],
+    }[this.data.region];
+    return links
+      ? `<div class="panel"><strong>Municipal notices</strong><p>Check the official pages for your area. These links open outside Home Assistant.</p>${links.map(([n, u]) => `<a class="link" href="${u}" target="_blank" rel="noopener noreferrer">${n} ↗</a>`).join("")}</div>`
+      : "";
+  }
+  rain(name) {
+    if (!this.data.sites?.[name]) return "";
+    const f = this.f.rain,
+      v = f?.mm[name],
+      peak = Math.max(1, ...(v || []));
+    return `<div class="panel rainfall"><div class="line"><strong>${esc(name)}</strong><b>${pct(this.f.storage?.dams.find((d) => d.name === name)?.percent)}</b></div>${
+      v
+        ? `<p>Seven-day rainfall · ${v.reduce((a, b) => a + b, 0).toFixed(1)} mm</p><div class="bars">${v.map((n, i) => `<div><b>${n.toFixed(1)}</b><i style="height:${2 + (n / peak) * 43}px"></i>${date(f.days[i]).split(" ").slice(0, 2).join(" ")}</div>`).join("")}</div>
+    <small>Forecast near the dam, in mm · <a target="_blank" rel="noopener" href="https://open-meteo.com/">Open-Meteo ↗</a></small>`
+        : this.data.health.rain
+          ? "<p>Forecast unavailable</p>"
+          : "<p>Enable rainfall under Water Watch ZA → Configure.</p>"
+    }</div>`;
+  }
+  damPicker() {
+    let names = Object.keys(this.data.sites || {});
+    if (!names.length) return "";
+    let selected = this.dam || names[0];
+    return `<div class="heading"><strong>Dam outlook</strong></div><div class="chips">${names.map((n, i) => `<button class="pill" data-a="dam:${i}" aria-pressed="${selected === n}">${esc(n)}</button>`).join("")}</div>${this.rain(selected)}<button class="link" data-a="finddam:${names.indexOf(selected)}">${icon("pin", 15)} Show on map</button>`;
+  }
+  compact() {
+    let report = this.data.city ? this.f.storage : this.f.province;
+    return `<main class="compact">${this.data.city ? this.status() : this.municipal()}<button class="line panel province" data-a="expand">${icon("dams")}<span>${this.data.city ? "Cape Town dams" : esc(this.data.provinceName)}<small>${date(report?.date)}</small></span><strong>${pct(report?.percent)}</strong>${icon("arrow", 15)}</button></main>`;
+  }
+  async testPhone() {
+    const el = this.el.querySelector("[data-a=test]"),
+      result = this.el.querySelector(".testresult");
+    if (!el || el.disabled) return;
+    el.disabled = true;
+    result.textContent = "Sending…";
+    try {
+      const phone = this.el.querySelector("select").value;
+      const reply = await this.h.callWS({ type, action: "test", phone });
+      result.textContent = reply?.demo
+        ? "Demo only. Nothing was sent."
+        : reply?.sent
+          ? "Sent to Home Assistant. Check your phone."
+          : "Update the integration and reload.";
+    } catch (e) {
+      result.textContent = e.message || "Could not send test.";
+    } finally {
+      el.disabled = false;
+    }
+  }
+  enablePan() {
+    const map = this.el.querySelector(".map>svg");
+    if (!map) return;
+    let drag;
+    map.onpointerdown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    };
+    map.onpointermove = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      let dx = e.clientX - drag.x,
+        dy = e.clientY - drag.y;
+      if (!drag.moving && Math.hypot(dx, dy) < 5) return;
+      drag.moving = true;
+      map.setPointerCapture(e.pointerId);
+      const scale = 640 / map.clientWidth;
+      drag.delta = [dx * scale, dy * scale];
+      map.firstElementChild.setAttribute(
+        "transform",
+        `translate(${drag.delta})`,
+      );
+    };
+    map.onpointerup = (e) => {
+      if (drag?.moving && e.pointerId === drag.id) {
+        const [x, y] = this.mapCenter,
+          [dx, dy] = drag.delta;
+        this.focusPoint = [
+          x - dx / (this.km * this.scale),
+          y + dy / (111.195 * this.scale),
+        ];
+        this.paint();
+      }
+      drag = null;
+    };
+    map.onpointercancel = () => {
+      drag = null;
+      map.firstElementChild.removeAttribute("transform");
+    };
+    map.onpointerleave = () => {
+      if (!drag?.moving) drag = null;
+    };
+  }
+
   click(a) {
     if (!a) return;
     let [cmd, val] = a.split(":");
+    if (cmd === "layer") {
+      this.regionalMap = val === "2";
+      this.closeUp = val === "1";
+      this.zoom = 1;
+      this.selected = 0;
+      this.focusPoint = null;
+      this.station = null;
+      this.dam = null;
+    }
+    if (cmd === "station") {
+      this.el.querySelector(".map")?.scrollIntoView({ block: "nearest" });
+      const v = this.f.province.dams[Number(val)];
+      this.station = v.station;
+      this.dam = null;
+      this.selected = 0;
+      this.zoom = 3;
+      this.focusPoint = v.point;
+    }
+    if (cmd === "test") return this.testPhone();
+    if (cmd === "log") this.logs = !this.logs;
+    if (cmd === "expand") this.expanded = !this.expanded;
+    if (cmd === "dam" || cmd === "finddam") {
+      let n = Object.keys(this.data.sites || {})[Number(val)];
+      this.dam = n;
+      if (cmd === "finddam" || this.tab === "map") {
+        if (cmd === "finddam") this.scrollIntoView({ block: "start" });
+        this.tab = "map";
+        this.selected = 0;
+        this.focusPoint = this.data.sites[n];
+        this.zoom = 2;
+        this.regionalMap = false;
+        this.station = null;
+        this.wide = true;
+      }
+    }
+    if (
+      ["tab", "scope", "item", "locate"].includes(cmd) ||
+      (cmd === "zoom" && val === "reset")
+    ) {
+      this.focusPoint = null;
+      this.dam = null;
+      this.station = null;
+      if (cmd === "zoom") this.selected = 0;
+    }
     if (cmd === "retry") return this.request();
     if (cmd === "tab") {
       this.province = false;
       this.tab = val;
       this.selected = 0;
       this.zoom = 1;
-      this.wide = false;
+      this.wide = val === "map";
+      this.regionalMap = false;
+      this.closeUp = false;
+      this.station = null;
     }
     if (cmd === "scope") {
       this.wide = !this.wide;
@@ -274,19 +562,25 @@ class Water extends HTMLElement {
     }
     if (cmd === "locate") {
       this.tab = "map";
+      this.regionalMap = false;
+      this.closeUp = true;
       this.selected = Number(val);
       this.wide = !this.local.some((r) => r.id === this.selected);
       this.zoom = 3;
     }
     if (cmd === "item") {
-      if (this.tab === "map") this.zoom = 1;
+      if (this.tab === "map") {
+        this.closeUp = true;
+        this.regionalMap = false;
+        this.zoom = 1.6;
+      }
       this.selected = Number(val) === this.selected ? 0 : Number(val);
     }
     if (cmd === "zoom")
       this.zoom =
         val === "reset"
           ? 1
-          : Math.max(1, Math.min(18, this.zoom * Number(val)));
+          : Math.max(1, Math.min(24, this.zoom * Number(val)));
     if (cmd === "regional") {
       this.province = true;
       this.tab = "dams";
@@ -323,12 +617,12 @@ class Water extends HTMLElement {
     let d = this.data,
       f = this.f,
       main = d.city ? f.storage : f.province;
-    let html = this.hero(main, d.city);
+    let html = this.hero(main, d.city) + (d.city ? this.status() : "");
     if (!d.city)
       return (
         html +
         `<div class="stats">${[
-          ["dams", "Reported dams", main?.dams.length],
+          ["dams", "Dam groups", main?.dams.length],
           ["clock", "Last week", pct(main?.lastWeek)],
           ["work", "Last year", pct(main?.lastYear)],
         ]
@@ -339,6 +633,7 @@ class Water extends HTMLElement {
           .join(
             "",
           )}</div><div class="panel"><strong>Provincial coverage</strong><p>Weekly storage and threshold alerts for ${esc(d.provinceName)}. Municipal service notices are available in Cape Town only.</p></div>` +
+        this.municipal() +
         this.reservoirs(main?.dams.slice(0, 4)) +
         `<button class="link" data-a="tab:dams">All reported dams ${icon("arrow", 15)}</button>`
       );
@@ -373,7 +668,7 @@ ${this.list([...urgent, ...plans].slice(0, 3), !f.unplanned || !f.planned, "No o
 ${
   active
     ? `<div class="detail">#${r.id} · ${esc(r.status)} · ${esc(r.location)}<p>${esc(r.detail)}</p>
-<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST${Date.parse(r.end) < Date.now() ? " · Forecast passed" : ""}</p>
+${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST${Date.parse(r.end) < Date.now() ? " · Forecast passed" : ""}</p>
 <div class="areas">${esc(r.suburbs.join(" · ").toLowerCase())} ${r.distance == null ? "" : " · " + r.distance.toFixed(1) + " km from home"}</div>
 <div class="actions"><button data-a="phone:${r.id}">${icon("bell", 16)} ${this.data.following.includes(String(r.id)) ? "Following" : "Follow"}</button>
 ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon("map", 16)} Locate</button>` : ""}</div></div>`
@@ -386,73 +681,290 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
           : `<div class="panel muted">${icon("check")} ${empty}</div>`)
     );
   }
+
   noticeView() {
-    let map = this.tab === "map",
-      rows = (this.wide ? this.all : this.local).filter(
-        (r) => map || r.planned,
-      );
-    let chosen = rows.find((r) => r.id === this.selected);
+    const map = this.tab === "map",
+      regional = this.regionalMap || !this.data.city;
+    let rows = (this.wide ? this.all : this.local).filter(
+      (r) => map || r.planned,
+    );
+    const chosen = rows.find((r) => r.id === this.selected);
     if (map && chosen) rows = [chosen, ...rows.filter((r) => r !== chosen)];
+    const header = `<div class="line heading"><strong>${map ? "Water map" : "Planned work"}${map ? "" : " · " + rows.length}</strong>
+    ${this.data.city ? `<button class="pill" data-a="scope">${this.wide ? "Near me" : "Show citywide"}</button>` : ""}</div>`;
+    const eventList = this.data.city
+      ? `<p>${this.wide ? "Across Cape Town" : "Your areas"} · ${map ? "Open a pin or notice for details." : "Start times in SAST. Schedules may change."}</p>` +
+        this.list(
+          rows,
+          !this.f.planned || (map && !this.f.unplanned),
+          "No matching notices",
+        )
+      : "";
+    if (!map) return header + eventList;
+    const dams = regional
+      ? this.f.province?.dams || []
+      : Object.entries(this.data.sites || {}).map(([name, point]) => ({
+          ...this.f.storage?.dams.find((v) => v.name === name),
+          name,
+          point,
+        }));
+    const active = dams.find((v) => v.station === this.station && this.station);
+    const nav = this.data.city
+      ? `<div class="chips layers">
+    ${["City & six dams", "City close-up", this.data.provinceName].map((t, i) => `<button class="pill" data-a="layer:${i}" aria-pressed="${regional ? i === 2 : i === (this.closeUp ? 1 : 0)}">${esc(t)}</button>`).join("")}</div>`
+      : "";
     return (
-      `<div class="line heading"><strong>${map ? "Service notices" : "Planned work"} · ${rows.length}</strong><button class="pill" data-a="scope">${this.wide ? "Show local" : "Show citywide"}</button></div>
-${map ? this.map(rows, chosen) : ""}<p>${this.wide ? "Across Cape Town" : "Your areas"} · ${map ? "Select a marker or notice for details." : "Start times in SAST. Schedules may change."}</p>` +
-      this.list(
-        rows,
-        !this.f.planned || (map && !this.f.unplanned),
-        "No matching notices",
-      )
+      header +
+      nav +
+      this.map(rows, chosen, dams, regional) +
+      (active
+        ? this.reservoirs([active])
+        : this.dam
+          ? this.rain(this.dam)
+          : "") +
+      (regional && !this.f.province
+        ? '<div class="warning">Provincial dam data unavailable</div>'
+        : "") +
+      eventList +
+      (regional
+        ? `<div class="line heading"><strong>${esc(this.data.provinceName)} · ${dams.length}</strong><small>${date(this.f.province?.date)}</small></div><div class="stationlist">${dams.map((v, i) => `<button class="line" data-a="station:${i}" ${v.point ? "" : "disabled"}><span>${esc(v.name)}<small>${esc(v.station)} ${v.point ? "" : "· Unmapped"}</small></span><b>${pct(v.percent)}</b></button>`).join("")}</div>`
+        : "")
     );
   }
-  map(rows, chosen) {
+  map(rows, chosen, dams, regional) {
     const center = (r) =>
       r?.rings[0]?.reduce(
         ([x, y], [a, b], _, s) => [x + a / s.length, y + b / s.length],
         [0, 0],
       );
-    const mid = [18.60433, -33.97403],
-      home = this.data.home;
-    let [x, y] = center(chosen) || (this.zoom > 1 && home) || mid,
-      s = 7.1 * this.zoom;
-    let xy = ([a, b]) => [
-        320 + (a - x) * 92.2 * s,
-        200 - (b - y) * 111.195 * s,
+    const home = this.data.home,
+      mid = regional ? [25, -29] : [18.78, -33.85],
+      km = regional ? 97.25 : 92.35,
+      span = regional ? 2300 : 156;
+    let view = this.closeUp ? [18.60433, -33.97403] : [18.78, -33.76],
+      scale = this.closeUp ? 7.1 : 4.2;
+    if (regional) {
+      const points = dams.filter((v) => v.point).map((v) => v.point);
+      if (this.data.city) points.push([18.25, -34.35], [18.88, -33.65]);
+      if (points.length) {
+        const extent = (i) => {
+          const a = points.map((p) => p[i]);
+          return [Math.min(...a), Math.max(...a)];
+        };
+        const [left, right] = extent(0),
+          [south, north] = extent(1);
+        scale = Math.min(
+          520 / Math.max(20, (right - left) * km),
+          320 / Math.max(20, (north - south) * 111.195),
+        );
+        view = [(left + right) / 2, (north + south) / 2];
+      } else {
+        view = mid;
+        scale = 0.28;
+      }
+    }
+    let [x, y] = this.focusPoint || center(chosen) || view;
+    let s = scale * this.zoom;
+    this.scale = s;
+    this.km = km;
+    const limitX = Math.max(0, span / 2 - 320 / s) / km,
+      limitY = Math.max(0, span / 2 - 240 / s) / 111.195;
+    x = Math.max(mid[0] - limitX, Math.min(mid[0] + limitX, x));
+    y = Math.max(mid[1] - limitY, Math.min(mid[1] + limitY, y));
+    this.mapCenter = [x, y];
+    const xy = ([a, b]) => [
+      320 + (a - x) * km * s,
+      240 - (b - y) * 111.195 * s,
+    ];
+    const visible = ([a, b]) => a >= 0 && b >= 0 && a <= 640 && b <= 480;
+    const boxes = [
+        [568, 302, 640, 480],
+        [0, 0, 146, 44],
       ],
-      at = (p) => "translate(" + xy(p) + ")";
-    return `<div class="map"><svg viewBox="0 0 640 400" aria-label="Approximate notice areas in Cape Town">
-<image href="${root}cape.webp" x="${xy(mid)[0] - 64 * s}" y="${xy(mid)[1] - 64 * s}" width="${128 * s}" height="${128 * s}"/>
-${[
-  ["Cape Town", 18.42, -33.93],
-  ["Bellville", 18.63, -33.9],
-  ["Durbanville", 18.65, -33.83],
-  ["Table View", 18.49, -33.82],
-  ["Somerset West", 18.84, -34.08],
-  ["Muizenberg", 18.47, -34.11],
-  ["Mitchells Plain", 18.62, -34.05],
-  ["False Bay", 18.65, -34.19],
-]
-  .map(
-    ([label, a, b]) =>
-      `<text dy="${label === "Cape Town" || label === "Bellville" ? 25 : label === "Durbanville" ? -24 : 0}" text-anchor="middle" transform="${at([a, b])}">${label}</text>`,
-  )
-  .join("")}
-${rows
-  .slice()
-  .reverse()
-  .map((r) =>
-    !center(r)
-      ? ""
-      : `<g data-a="item:${r.id}" class="${r.planned ? "blue" : "amber"}"><title>${esc(r.area)}</title><path fill="currentColor" fill-rule="evenodd" fill-opacity=".28" stroke="currentColor" stroke-width="2" d="${r.rings.map((ring) => "M" + ring.map(xy).join(" ") + "Z").join("")}"/>
-<g transform="${at(center(r))}"><circle r="${r === chosen ? 22 : 15}" opacity=".26" fill="currentColor"/><circle r="8" fill="currentColor" stroke="#082335" stroke-width="3"/>${r === chosen ? '<circle r="17" stroke="white" stroke-width="2" fill="none"/>' : ""}</g></g>`,
-  )
-  .join("")}
-${home ? `<g transform="${at(home)}" pointer-events="none"><path d="M0 -12 12 0H9V10H-9V0H-12Z" fill="#52efdc" stroke="#022033" stroke-width="3"/></g>` : ""}</svg>
-<div class="zoom"><button data-a="zoom:1.8" aria-label="Zoom in">+</button><button data-a="zoom:0.55" aria-label="Zoom out">−</button><button data-a="zoom:reset" aria-label="Reset zoom">${icon("target")}</button></div></div>
-<div class="legend"><span class="amber">● Incident</span><span class="blue">● Planned</span>${home ? "<span>◆ Home</span>" : ""} ${rows.filter((r) => !r.rings.length).length} unmapped</div>
-<small>Approximate boundaries · Mapzen terrain, USGS / NOAA</small>`;
+      pins = [],
+      tags = [],
+      lines = [];
+    function place(a, b, w, h, offsets) {
+      for (let [dx, dy] of offsets) {
+        const u = a + dx,
+          v = b + dy,
+          L = u - w / 2,
+          R = u + w / 2,
+          T = v - h / 2,
+          B = v + h / 2;
+        if (
+          L < 3 ||
+          T < 3 ||
+          R > 637 ||
+          B > 477 ||
+          boxes.some(([l, t, r, b]) => l < R && r > L && t < B && b > T)
+        )
+          continue;
+        boxes.push([L, T, R, B]);
+        return [u, v];
+      }
+      return null;
+    }
+    const offsets = [[0, 0]];
+    for (let r = 27; r < 190; r += 25)
+      for (let a = 0; a < 6.27; a += 24 / r)
+        offsets.push([Math.cos(a) * r, Math.sin(a) * r]);
+    if (home && visible(xy(home))) {
+      const [a, b] = xy(home);
+      boxes.push([a - 14, b - 14, a + 14, b + 14]);
+      pins.push(
+        `<g transform="translate(${a} ${b})"><circle r="14" fill="#062238" stroke="#7effde" stroke-width="1.6"/><path d="M0 -8 9 0H6V7H-6V0H-9Z" fill="#86ffe8"/></g>`,
+      );
+    }
+    const marker = (p, action, title, shape) => {
+      const [a, b] = xy(p);
+      if (!visible([a, b])) return null;
+      const [u, v] = place(a, b, 26, 26, offsets) || [a, b];
+      if (u !== a || v !== b)
+        lines.push(
+          `<path d="M${a} ${b}L${u} ${v}" stroke="#c0e1f7" opacity=".62"/><circle cx="${a}" cy="${b}" r="2.2" fill="white"/>`,
+        );
+      pins.push(
+        `<g class="pin ${action.startsWith("dam:") ? "damdot" : ""}" role="button" aria-label="${esc(title)}" tabindex="0" data-a="${action}" transform="translate(${u} ${v})"><title>${esc(title)}</title><circle r="13" fill="transparent"/>${shape}</g>`,
+      );
+      return [u, v];
+    };
+    const labels = [];
+    dams.forEach((v, i) => {
+      if (!v.point) return;
+      const action = (regional ? "station:" : "dam:") + i,
+        title = v.name + " · " + pct(v.percent);
+      const hit = marker(
+        v.point,
+        action,
+        title,
+        `<circle r="11" fill="#0e3740" stroke="#42e0c7" stroke-width="1.4"/><path d="M0 -8Q-12 7 0 7Q12 7 0 -8" fill="${this.dam === v.name || (this.station && this.station === v.station) ? "white" : "#63ffdc"}"/>`,
+      );
+      if (hit) labels.push([hit, v, action]);
+    });
+    const bounds = [];
+    for (const r of rows) {
+      const p = center(r);
+      if (!p) continue;
+      const color = r.planned ? "#81caff" : "#ffc071";
+      bounds.push(
+        `<path fill="${color}" fill-rule="evenodd" fill-opacity=".2" stroke="${color}" stroke-width="1.8" d="${r.rings.map((ring) => "M" + ring.map(xy).join(" ") + "Z").join("")}" data-a="item:${r.id}"/>`,
+      );
+      marker(
+        p,
+        "item:" + r.id,
+        r.area + " · " + r.title,
+        `<circle r="10.5" fill="${color}" stroke="${chosen === r ? "white" : "#0c2030"}" stroke-width="2"/>${r.planned ? '<path fill="none" stroke="#113757" stroke-width="2" d="M-5 -4H5V5H-5ZM-5 -1H5M-3 -6V-3M3 -6V-3"/>' : '<path d="M0 -5V1M0 4V4.5" stroke="#402811" stroke-linecap="round" stroke-width="2.5"/>'}`,
+      );
+    }
+    for (const [[a, b], v, action] of labels) {
+      const wide = !regional || this.zoom >= 3;
+      const w = wide ? Math.max(90, v.name.length * 7.7 + 16) : 62,
+        h = wide ? 42 : 24;
+      let pos = place(a, b, w + 4, h + 4, [
+        [w / 2 + 17, 0],
+        [-w / 2 - 17, 0],
+        [0, h / 2 + 18],
+        [0, -h / 2 - 18],
+        [w / 2 + 12, -32],
+        [-w / 2 - 12, 32],
+        [w / 2 + 12, 32],
+        [-w / 2 - 12, -32],
+      ]);
+      if (!pos && !regional) {
+        pos = place(a, b, w + 4, h + 4, offsets);
+        if (pos)
+          lines.push(
+            `<path d="M${a} ${b}L${pos.join(" ")}" stroke="#7bcecc" stroke-width="1.4"/>`,
+          );
+      }
+      if (!pos) continue;
+      const [u, vv] = pos;
+      tags.push(
+        `<g data-a="${action}" transform="translate(${u} ${vv})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="8" fill="#071d30" fill-opacity=".94" stroke="#317278"/>${wide ? `<text class="mapname" y="-4">${esc(v.name)}</text>` : ""}<text class="mapval" y="${wide ? 13 : 5}">${pct(v.percent)}</text></g>`,
+      );
+    }
+    const towns = regional
+      ? [
+          ["Cape Town", 18.42, -33.93],
+          ["Gqeberha", 25.6, -33.95],
+          ["Johannesburg", 28.05, -26.2],
+          ["Pretoria", 28.19, -25.75],
+          ["Durban", 31.02, -29.86],
+          ["Polokwane", 29.46, -23.9],
+          ["Bloemfontein", 26.2, -29.1],
+          ["Mahikeng", 25.64, -25.86],
+          ["Kimberley", 24.76, -28.74],
+          ["Mbombela", 30.98, -25.47],
+          ["George", 22.46, -33.96],
+          ["Worcester", 19.44, -33.64],
+          ["Ceres", 19.31, -33.36],
+          ["East London", 27.91, -33.02],
+        ]
+      : [
+          ["Cape Town", 18.42, -33.93],
+          ["Bellville", 18.63, -33.9],
+          ["Durbanville", 18.65, -33.83],
+          ["Table View", 18.49, -33.82],
+          ["Somerset West", 18.84, -34.08],
+          ["Muizenberg", 18.47, -34.11],
+          ["Mitchells Plain", 18.62, -34.05],
+          ["False Bay", 18.65, -34.19],
+          ["Paarl", 18.96, -33.73],
+          ["Wellington", 19.01, -33.64],
+        ];
+    for (const [label, lon, lat] of towns) {
+      const [a, b] = xy([lon, lat]);
+      if (!visible([a, b])) continue;
+      const pos = place(a, b, label.length * 8 + 8, 18, [
+        [0, 0],
+        [0, 22],
+        [0, -22],
+        [-37, 0],
+        [37, 0],
+        [-64, -5],
+        [-65, 18],
+        [65, 18],
+      ]);
+      if (pos)
+        tags.push(`<text transform="translate(${pos})" y="5">${label}</text>`);
+    }
+    const unmapped =
+      rows.filter((r) => !center(r)).length +
+      dams.filter((v) => !v.point).length;
+    return `<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
+    <image href="${regional ? `${root}za.webp` : `${root}cape.webp`}" x="${xy(mid)[0] - (span / 2) * s}" y="${xy(mid)[1] - (span / 2) * s}" width="${span * s}" height="${span * s}"/>
+    ${bounds.join("")}${lines.join("")}${tags.join("")}${pins.join("")}</g></svg>
+    <div class="bearing">↑ N &nbsp; · &nbsp; ${regional ? "DWS WEEKLY" : "CAPE TOWN"}</div><div class="zoom"><button data-a="zoom:1.8" aria-label="Zoom in">+</button><button data-a="zoom:0.55" aria-label="Zoom out">−</button><button data-a="zoom:reset" aria-label="Reset zoom">${icon("target")}</button></div></div>
+    <div class="legend"><span>${icon("drop", 15)} ${dams.filter((v) => v.point).length} dams</span>${this.data.city ? `<span class="amber">${icon("alert", 15)} ${rows.filter((r) => !r.planned).length} incidents</span><span class="blue">${icon("work", 15)} ${rows.filter((r) => r.planned).length} planned</span>` : ""}${unmapped ? `<span>${unmapped} unmapped</span>` : ""}</div>
+    <small>Drag to pan · Lines connect offset pins · Mapzen / USGS / NOAA</small>`;
   }
-
   reservoirs(dams) {
-    return `<div class="dams">${(dams || []).map((v) => `<div class="reservoir">${gauge(v.percent)}<span>${esc(v.name)}<b>${pct(v.percent)}${v.latest ? " *" : ""}</b><small>${v.river ? esc(v.river) : date(v.date)}</small>${v.lastWeek == null ? "" : `<small>Week ago ${pct(v.lastWeek)}</small>`}<small>Last year ${pct(v.lastYearPercent)}</small></span></div>`).join("")}</div>`;
+    return `<div class="dams">${(dams || [])
+      .map((v) => {
+        const weekly = "lastWeek" in v || v.station;
+        const previous =
+          v.date && weekly && isFinite(Date.parse(v.date))
+            ? date(new Date(Date.parse(v.date) - 604800000).toISOString())
+            : "Previous week";
+        const delta =
+          v.lastWeek == null
+            ? null
+            : Number((v.percent - v.lastWeek).toFixed(1));
+        return `<div class="reservoir ${weekly ? "weekly" : ""}">${gauge(v.percent)}<span><strong>${esc(v.name)}</strong>
+      ${weekly ? `<small>${esc(v.river)} ${v.station ? `· <a target="_blank" rel="noopener" href="https://www.dws.gov.za/Hydrology/Weekly/percentile.aspx?station=${encodeURIComponent(v.station)}">${esc(v.station)} ↗</a>${v.approx ? " · Approx. site" : ""}` : ""}</small>` : ""}
+      <b>${pct(v.percent)}</b>
+      <small>${weekly ? (v.latest ? "Latest available · report " : "Report ") : ""}${date(v.date)}</small>
+      ${
+        weekly
+          ? `<div class="weeklyChange ${delta > 0 ? "up" : delta < 0 ? "down" : ""}">${delta == null ? "No weekly comparison" : delta === 0 ? "Unchanged" : (delta > 0 ? "↑ +" : "↓ ") + delta.toFixed(1) + " pp"}${delta != null ? " vs last week" : ""}</div>
+      <small>${previous} · ${pct(v.lastWeek)}</small>`
+          : ""
+      }
+      <small>Last year · ${pct(v.lastYearPercent)}</small>
+      ${v.alternates?.length ? `<details class="source-note"><summary>Other DWS readings (${v.alternates.length})</summary>${v.alternates.map((a) => `<p>${esc(a.station || "Unknown station")} · ${pct(a.percent)}${a.latest ? " (latest available)" : ""}<br>Previous week · ${pct(a.lastWeek)}<br>Last year · ${pct(a.lastYearPercent)}</p>`).join("")}</details>` : ""}</span></div>`;
+      })
+      .join("")}</div>`;
   }
   dams() {
     let city = this.data.city && !this.province,
@@ -462,36 +974,42 @@ ${home ? `<g transform="${at(home)}" pointer-events="none"><path d="M0 -12 12 0H
         ? `<div class="line heading"><strong>${city ? "Cape Town" : esc(this.data.provinceName)}</strong><button class="pill" data-a="province">${city ? "Show province" : "Show city"}</button></div>`
         : "") +
       this.hero(report, city) +
-      (city ? chart(this.f.history) : "") +
-      `<div class="line heading"><strong>Reported dams · ${report?.dams.length || 0}</strong><small>${city ? "City supply" : "DWS weekly"}</small></div>` +
+      (city ? this.damPicker() + chart(this.f.history) : "") +
+      `<div class="line heading"><strong>${city ? "Reported dams" : "Dam groups"} · ${report?.dams.length || 0}</strong><small>${city ? "City supply" : "DWS weekly"}</small></div>` +
+      (report?.conflicts?.length
+        ? `<details class="source-note"><summary>${report.conflicts.length} conflicting Ceres rows excluded</summary><p>DWS identifies Ceres as H1R003. The provincial table also labels ${esc(report.conflicts.join(", "))} as Ceres. The provincial total is shown as published.</p></details>`
+        : "") +
       this.reservoirs(report?.dams.slice(0, this.limit || 8)) +
       (report?.dams.length > (this.limit || 8)
         ? '<button class="link" data-a="more">Show more dams</button>'
         : "") +
       (report?.dams.some((r) => r.latest)
-        ? "<p>* Latest available reading</p>"
+        ? "<p>Latest available readings may predate the report.</p>"
         : "")
     );
   }
   home() {
-    return `<div class="heading"><strong>Household sensors</strong></div><p>Choose your existing entities in the visual card editor. Readings stay in Home Assistant.</p><div class="dams">${Object.entries(
-      sensors,
-    )
-      .map(([key, label]) => {
-        const s = this.h.states[this.c[key]],
-          ok = s && !["unknown", "unavailable"].includes(s.state);
-        let value = ok
-          ? key === "leak"
-            ? s.state === "on"
-              ? "Leak detected"
-              : "Dry"
-            : s.state + " " + (s.attributes.unit_of_measurement || "")
-          : s || this.c[key]
-            ? "Unavailable"
-            : "Not linked";
-        return `<div class="reservoir ${key === "leak" && s?.state === "on" ? "amber" : ""}">${key === "tank" && ok && isFinite(+s.state) ? gauge(+s.state) : icon(key === "pressure" ? "pulse" : "drop", 24)}<span>${label}<b>${esc(value)}</b><small>${esc(s?.attributes.friendly_name)}</small></span></div>`;
-      })
-      .join("")}</div>`;
+    return (
+      this.reserve() +
+      `<div class="heading"><strong>Household sensors</strong></div><p>Choose your existing entities in the visual card editor. Readings stay in Home Assistant.</p><div class="dams">${Object.entries(
+        sensors,
+      )
+        .map(([key, label]) => {
+          const s = this.h.states[this.c[key]],
+            ok = s && !["unknown", "unavailable"].includes(s.state);
+          let value = ok
+            ? key === "leak"
+              ? s.state === "on"
+                ? "Leak detected"
+                : "Dry"
+              : s.state + " " + (s.attributes.unit_of_measurement || "")
+            : s || this.c[key]
+              ? "Unavailable"
+              : "Not linked";
+          return `<div class="reservoir ${key === "leak" && s?.state === "on" ? "amber" : ""}">${key === "tank" && ok && isFinite(+s.state) ? gauge(+s.state) : icon(key === "pressure" ? "pulse" : "drop", 24)}<span>${label}<b>${esc(value)}</b><small>${esc(s?.attributes.friendly_name)}</small></span></div>`;
+        })
+        .join("")}</div>`
+    );
   }
   popup() {
     let d = this.data,
@@ -507,7 +1025,9 @@ ${home ? `<g transform="${at(home)}" pointer-events="none"><path d="M0 -12 12 0H
         ([id, n]) =>
           `<option value="${esc(id)}" ${id === d.phone ? "selected" : ""}>${esc(n)}</option>`,
       )
-      .join("")}</select>
+      .join(
+        "",
+      )}</select><div class="actions"><button type="button" data-a="test">Send test notification</button></div><p role="status" class="testresult"></p>
 ${following.size ? `<h4>Following · up to 30 days</h4>${[...following].map((id) => `<label><input type="checkbox" name="following" checked value="${Number(id)}">#${Number(id)} ${esc(this.all.find((r) => r.id === Number(id))?.area)}</label>`).join("")}<p>Includes crew, end time, reminders and closure updates. Untick to stop following.</p>` : ""}
 <h4>${d.city ? "Local and city alerts" : "Provincial alerts"}</h4>
 ${Object.entries(d.labels)
@@ -554,9 +1074,7 @@ ${
       return;
     }
     this.f = d.feeds;
-    let views = Object.keys(tabs).filter(
-      (k) => d.city || !["map", "work"].includes(k),
-    );
+    let views = Object.keys(tabs).filter((k) => d.city || k !== "work");
     if (!views.includes(this.tab)) this.tab = "overview";
     let health = Object.values(d.health),
       ok = health.filter((x) => x.ok).length;
@@ -565,10 +1083,15 @@ ${
 <header><img src="${root}icon.png" alt=""><div><b>${esc(title)} <em>ZA</em></b><small>${d.city ? "Cape Town" : esc(d.provinceName)} · South Africa</small></div>
 <button class="pill ${ok === health.length ? "" : "amber"}" data-a="feeds" aria-label="Data sources"><i></i>${ok}/${health.length} <span>sources</span></button>
 <button class="bell ${d.phone && (d.following.length || d.events.length) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
-<nav>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
-<main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.noticeView()}</main>
+${
+  this.c.compact && !this.expanded
+    ? this.compact()
+    : `${this.c.compact ? '<button class="link" data-a="expand">Collapse</button>' : ""}<nav>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
+<main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.noticeView()}</main>`
+}
 <footer>${d.city ? 'City of Cape Town · <a target="_blank" rel="noopener" href="https://www.waterdashboard.co.za/">Water Dashboard</a> · ' : ""}<a href="https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx" target="_blank" rel="noopener">DWS</a> · SAST</footer>
 ${this.overlay ? this.popup() : ""}</div>`;
+    this.enablePan();
     this.el.querySelector("dialog")?.showModal();
   }
 }

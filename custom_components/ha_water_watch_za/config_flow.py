@@ -87,6 +87,7 @@ class Setup:
             )
             fields[field("radius", 0)] = number(0, 50, 1)
             fields[field("marker", False)] = bool
+            fields[field("rainfall", False)] = bool
         fields[field("threshold", 50)] = number(1, 100, 1)
         for src, (default, low, high, step) in INTERVALS.items():
             if city or src == "province":

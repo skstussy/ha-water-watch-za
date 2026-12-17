@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta, timezone
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
@@ -98,14 +97,14 @@ async def send(hass, runtime, events):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): DOMAIN + "/dashboard",
-        vol.Optional("action", default="read"): vol.In(("read", "save", "off")),
+        vol.Optional("action", default="read"): vol.In(("read", "save", "off", "test")),
         vol.Optional("phone"): str,
         vol.Optional("events"): [vol.In(TRIGGERS)],
         vol.Optional("following"): [int],
     }
 )
-@callback
-def handle(hass, connection, msg):
+@websocket_api.async_response
+async def handle(hass, connection, msg):
     user = connection.user
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     if not entries or not allowed(hass, user):
@@ -121,6 +120,30 @@ def handle(hass, connection, msg):
     if pref.get("region") != region:
         pref = {}
     now = datetime.now(UTC).timestamp()
+    if msg["action"] == "test":
+        target = devices.get(msg.get("phone"))
+        if not target:
+            connection.send_error(msg["id"], "invalid_choice", "Select your registered phone.")
+            return
+        if now - rt.last_test.get(user.id, 0) < 60:
+            connection.send_error(msg["id"], "cooldown", "Wait one minute between tests.")
+            return
+        rt.last_test[user.id] = now
+        try:
+            await hass.services.async_call(
+                "notify",
+                target[1],
+                {
+                    "title": "Water Watch ZA · Test",
+                    "message": "Your test notification arrived. No alert settings were changed.",
+                },
+                blocking=True,
+            )
+        except (HomeAssistantError, TimeoutError):
+            connection.send_error(msg["id"], "failed", "Home Assistant could not send the test.")
+            return
+        connection.send_result(msg["id"], {"sent": True})
+        return
     following = {k: v for k, v in pref.get("following", {}).items() if v > now}
     if msg["action"] == "off":
         items.pop(user.id, None)

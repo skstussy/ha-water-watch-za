@@ -17,6 +17,7 @@ settings = {
     "data": {
         "suburbs": "Watch suburbs",
         "radius": "Also include incidents within this many km of home",
+        "rainfall": "Seven-day dam rainfall outlook",
         "marker": "Show approximate home on the map",
         "threshold": "Low storage alert below (%)",
         "planned": "Planned work refresh (minutes)",
@@ -26,6 +27,7 @@ settings = {
         "province": "DWS report refresh (minutes)",
     },
     "data_description": {
+        "rainfall": "Optional Open-Meteo forecast for six public dam locations every six hours. Free for non-commercial use.",
         "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
         "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
         "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",

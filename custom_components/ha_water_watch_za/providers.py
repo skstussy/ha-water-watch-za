@@ -12,6 +12,7 @@ from aiohttp import ClientError, ClientTimeout
 
 from .const import CITY, DAMS, DWS
 from .model import alerts, check_age, history, provincial, storage, text
+from .water import RAIN_URL, rainfall
 
 
 class Down(Exception):
@@ -59,11 +60,19 @@ class Client:
             if until := self.next_attempt.get(url):
                 if until > now:
                     raise Down("Waiting to retry", math.ceil((until - now).total_seconds()))
-            minimum = 210 if url == CITY + "unplanned" else 3600 if url == CITY + "planned" else 300
+            minimum = {CITY + "unplanned": 210, CITY + "planned": 3600, RAIN_URL: 21600}.get(
+                url, 300
+            )
+            if (
+                url == RAIN_URL
+                and old
+                and (old[0] + timedelta(hours=2)).date() != (now + timedelta(hours=2)).date()
+            ):
+                old = None
             if old and now - old[0] < timedelta(seconds=minimum):
                 return old[1]
             headers = {
-                "User-Agent": "Water-Watch-ZA/0.1.0 (+https://github.com/skstussy/ha-water-watch-za)"
+                "User-Agent": "Water-Watch-ZA/0.2.0 (+https://github.com/skstussy/ha-water-watch-za)"
             }
             if old and old[2]:
                 headers["If-None-Match"] = old[2]
@@ -103,6 +112,8 @@ class Client:
 
     async def read(self, source, options, point):
         now = datetime.now(UTC)
+        if source == "rain":
+            return rainfall(await self.get(RAIN_URL), now)
         if source in ("planned", "unplanned"):
             rows = await self.get(CITY + source)
             return alerts(rows, source == "planned", options, point)

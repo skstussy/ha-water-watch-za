@@ -8,6 +8,7 @@ from pathlib import Path
 from .const import DOMAIN, INTERVALS, NAME, PROVINCES
 from .model import Transitions, instant
 from .providers import Client, Down
+from .water import RESERVOIRS, observe, summary, supply
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.1.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.2.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -43,12 +44,20 @@ class Runtime:
         self.failures = {}
         self.retry = {}
         self.revision = 0
+        self.log = {}
+        self.last_test = {}
 
     def get(self, src):
         c = self.feeds.get(src)
         return c.data if c and c.last_update_success else None
 
     def value(self, key):
+        if key == "supply":
+            return supply(self.get("unplanned"), self.get("planned"), datetime.now(UTC))
+        if key in ("incidents_30d", "duration_30d"):
+            return summary(self.log, datetime.now(UTC))[
+                "count" if key == "incidents_30d" else "minutes"
+            ]
         if key == "health":
             return sum(self.get(k) is not None for k in self.feeds)
         if key == "overview":
@@ -76,6 +85,9 @@ class Runtime:
         province = "WC" if self.city else self.options["region"]
         return {
             "city": self.city,
+            "outages": summary(self.log, datetime.now(UTC)) if self.city else None,
+            "supply": self.value("supply") if self.city else None,
+            "sites": RESERVOIRS if self.city else {},
             "provinceName": PROVINCES[province],
             "region": self.options["region"],
             "suburbs": self.options.get("suburbs", []),
@@ -142,6 +154,17 @@ class Runtime:
         from homeassistant.helpers.dispatcher import async_dispatcher_send
 
         data = self.get(src)
+        if src == "unplanned" and self.city:
+            if data is None:
+                self.log["open"] = []
+            else:
+                observe(
+                    self.log,
+                    data,
+                    datetime.now(UTC),
+                    self.feeds[src].update_interval.total_seconds(),
+                )
+            self.journal.async_delay_save(lambda: self.log, 3)
         if data is not None and not (src == "province" and self.city):
             self.dispatch(
                 self.events.update(src, data, datetime.now(UTC), self.options.get("threshold", 50))
@@ -165,6 +188,18 @@ async def async_setup_entry(hass, entry):
     runtime = entry.runtime_data = Runtime(hass, entry)
     sources = list(INTERVALS) + ["history"] if runtime.city else ["province"]
 
+    if runtime.city:
+        from homeassistant.helpers.storage import Store
+
+        runtime.journal = Store(hass, 1, DOMAIN + ".incidents")
+        previous = await runtime.journal.async_load() or {}
+        scope = [sorted(runtime.options.get("suburbs", [])), runtime.options.get("radius", 0)]
+        if scope[1]:
+            scope.append([round(x, 3) for x in runtime.point])
+        runtime.log = previous if previous.get("scope") == scope else {"scope": scope}
+        if runtime.options.get("rainfall"):
+            sources.append("rain")
+
     @callback
     def on_change(src):
         runtime.changed(src)
@@ -174,7 +209,7 @@ async def async_setup_entry(hass, entry):
         runtime.tick(now)
 
     for src in sources:
-        default, minimum, *_ = INTERVALS.get(src, (1440, 1440))
+        default, minimum, *_ = INTERVALS.get(src, (360, 360) if src == "rain" else (1440, 1440))
         interval = max(minimum, runtime.options.get(src, default))
         coord = runtime.feeds[src] = DataUpdateCoordinator(
             hass,
@@ -196,12 +231,17 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
+    if entry.runtime_data.city:
+        await entry.runtime_data.journal.async_save(entry.runtime_data.log)
     return await hass.config_entries.async_unload_platforms(entry, ["sensor"])
 
 
 async def async_remove_entry(hass, entry):
+    from homeassistant.helpers.storage import Store
+
     from .notifications import PREFS
 
+    await Store(hass, 1, DOMAIN + ".incidents").async_remove()
     if PREFS in hass.data:
         store, items = hass.data[PREFS]
         items.clear()

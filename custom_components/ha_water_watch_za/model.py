@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from html import unescape
 
 from .const import CLOSED
+from .locations import STATIONS
 
 
 def point_in_ring(point, ring):
@@ -168,6 +169,7 @@ def provincial(html):
     if not stamp:
         raise ValueError("Missing DWS date")
     result = {"date": date.fromisoformat(stamp[1]).isoformat(), "dams": []}
+    conflicts = []
     for raw in re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, re.I | re.S):
         cells = [
             text(unescape(re.sub("<[^>]+>", "", c)))
@@ -180,9 +182,29 @@ def provincial(html):
                 percent=pct(cells[-3]), lastWeek=optional(cells[-2]), lastYear=optional(cells[-1])
             )
         elif len(cells) == 8 and optional(cells[-3]) is not None:
+            match = re.search(r"[?&]station=([a-z0-9]{5,12})\b", unescape(raw), re.I)
+            station = match[1].upper() if match else None
+            # DWS H1R003 is Ceres. The Western Cape page has also listed
+            # unrelated Eastern Cape stations under the same dam and river.
+            if cells[0].casefold() in ("ceres", "ceres dam") and station in (
+                "S7R001",
+                "S7R002",
+                "S7R003",
+            ):
+                conflicts.append(station or "unknown")
+                continue
+            approx = (
+                station == "Q5L001"
+                and cells[0] == "Elands Drift Dam"
+                and cells[1] == "Great Fish River"
+            )
             result["dams"].append(
                 dict(
                     name=cells[0],
+                    station=station,
+                    approx=approx,
+                    point=STATIONS.get("Q5R001" if approx else station),
+                    date=result["date"],
                     river=cells[1],
                     percent=pct(cells[-3]),
                     lastYearPercent=optional(cells[-1]),
@@ -190,6 +212,24 @@ def provincial(html):
                     latest=cells[-3].startswith("#"),
                 )
             )
+    # Preserve alternate station series without inflating the reservoir count.
+    # Preferred IDs are from the DWS 15 December 2025 national register.
+    preferred = {"S3R005", "Q9R002", "S1R002", "H1R003"}
+    groups = {}
+    for dam in result["dams"]:
+        key = (dam["name"].casefold(), dam["river"].casefold())
+        group = groups.setdefault(key, [])
+        if dam not in group:
+            group.append(dam)
+    result["dams"] = []
+    for group in groups.values():
+        group.sort(key=lambda r: (r["station"] not in preferred, r["latest"], r["station"] or "~"))
+        main, *extra = group
+        if extra:
+            main["alternates"] = extra
+        result["dams"].append(main)
+    if conflicts:
+        result["conflicts"] = conflicts
     if "percent" not in result or not result["dams"]:
         raise ValueError("Missing provincial readings")
     return result

@@ -25,12 +25,36 @@ def test_card(tmp_path):
                 click("tab:" + tab)
                 assert p.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         assert "310 L" in p.locator("main").inner_text()
+        assert "9.3 days" in p.locator(".reserve").inner_text()
+        p.evaluate('card.h.states["sensor.average"].state="unavailable";card.paint()')
+        assert "Check average" in p.locator(".reserve").inner_text()
+        click("tab:overview")
+        click("log")
+        assert "1 incident" in p.locator(".journal").inner_text()
+        click("log")
         click("tab:map")
+        click("layer:0")
+        assert p.locator(".damdot").count() == 6
+        p.locator(".damdot").nth(2).click()
+        assert "Voëlvlei" in p.locator(".rainfall").inner_text()
+        box = p.locator(".map").bounding_box()
+        old = p.evaluate("card.mapCenter")
+        p.mouse.move(box["x"] + 80, box["y"] + 90)
+        p.mouse.down()
+        p.mouse.move(box["x"] + 108, box["y"] + 90, steps=5)
+        p.mouse.up()
+        assert old != p.evaluate("card.mapCenter")
+        click("tab:map")
+        click("scope")
+        assert p.locator(".row").count() == 2
         click("scope")
         assert p.locator(".row").count() == 4
         p.locator('g[data-a="item:1003"] circle').last.click()
         click("zoom:1.8")
         click("phone:1003")
+        click("test")
+        assert "Demo only" in p.locator(".testresult").inner_text()
+        assert not p.evaluate("mock.following")
         p.locator('input[value="hour"]').check()
         click("save")
         assert p.evaluate("mock.following") == ["1003"]
@@ -43,7 +67,7 @@ def test_card(tmp_path):
         click("locate:1002")
         assert p.locator(".map").count() == 1
         click("feeds")
-        assert p.locator(".entry").count() == 6
+        assert p.locator(".entry").count() == 7
         click("close")
         click("tab:dams")
         assert p.locator(".reservoir").count() == 6
@@ -54,13 +78,21 @@ def test_card(tmp_path):
         p.evaluate(
             """() => {mock.city=false;mock.provinceName="Gauteng";mock.feeds={province:mock.feeds.province};card.paint()}"""
         )
-        assert p.locator("nav button").count() == 3
+        assert p.locator("nav button").count() == 4
+        click("tab:map")
+        assert p.locator(".stationlist button").count() == 6
+        click("station:0")
+        assert p.locator(".weekly").count() == 1
         assert "Gauteng" in p.locator("main").inner_text()
         assert (
             p.evaluate(
                 """() => { const editor=card.constructor.getConfigElement(); editor.setConfig(card.c); editor.hass=card.h;return editor.querySelector("ha-form").schema.length }"""
             )
-            == 7
+            == 11
         )
+        p.evaluate("card.setConfig({...card.c,compact:true})")
+        assert p.locator(".compact").count() == 1
+        click("expand")
+        assert p.locator("nav").is_visible()
         assert not errors
         browser.close()

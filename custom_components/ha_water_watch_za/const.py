@@ -39,6 +39,9 @@ CITY = "https://service-alerts.cct-datascience.xyz/v1.3/service-alerts/current/"
 DAMS = "https://www.waterdashboard.co.za/api/v1/"
 DWS = "https://www.dws.gov.za/Hydrology/Weekly/ProvinceWeek.aspx?region="
 SENSORS = {
+    "supply": ("Local supply notices", "water-check"),
+    "incidents_30d": ("Local incidents in 30 days", "calendar-month"),
+    "duration_30d": ("Observed incident time in 30 days", "timer-outline"),
     "overview": ("Water Watch", "water-circle"),
     "storage": ("Dam storage", "waves"),
     "province": ("Provincial storage", "terrain"),

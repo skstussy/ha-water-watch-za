@@ -82,6 +82,12 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
         entry.runtime_data.feeds[src].async_set_updated_data(dict(sample, percent=45))
         await hass.async_block_till_done(wait_background_tasks=True)
         assert len(received) == 1
+        await client.send_json({**command, "id": 3, "action": "test", "phone": "unregistered"})
+        assert not (await client.receive_json())["success"]
+        for i in (4, 5):
+            await client.send_json({**command, "id": i, "action": "test", "phone": phone.entry_id})
+            assert (await client.receive_json())["success"] == (i == 4)
+        assert len(received) == 2
         options = await entries.options.async_init(entry.entry_id)
         assert options["type"] == FlowResultType.FORM
         assert await entries.async_unload(entry.entry_id)
