@@ -12,6 +12,10 @@
 <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-water-watch-za&category=integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5" alt="Open in HACS"></a>
 </p>
 
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
+
 Check the dams that supply your region, follow Cape Town maintenance and see your own tank and meter readings in one dashboard. Free to use, with a visual setup flow, a bundled card and no API keys or YAML.
 
 [Installation](#install) · [User manual](docs/MANUAL.md) · [Data sources](docs/SOURCES.md) · [Releases](https://github.com/skstussy/ha-water-watch-za/releases)
@@ -94,6 +98,8 @@ python tools/preview.py
 
 CI also runs integration tests on Home Assistant Core, Hassfest and HACS validation. Code is [MIT licensed](LICENSE). Data and terrain retain their respective terms.
 
-## Buy me a coffee
+All features are free.
 
-If Water Watch ZA helps your household, you can support development on [Ko-fi](https://ko-fi.com/skstussy43571) or [PayPal](https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU). All features are free.
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
