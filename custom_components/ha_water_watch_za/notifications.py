@@ -6,12 +6,14 @@ from datetime import UTC, datetime, timedelta, timezone
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
 from .config_flow import vol
 from .const import ALERTS, DOMAIN, TRIGGERS
+from .household import reserve_text
 from .model import instant
 
 PREFS = DOMAIN + "_preferences"
@@ -45,9 +47,25 @@ def local(value):
     return stamp.astimezone(SAST).strftime("%d %b %H:%M SAST") if stamp else "not reported"
 
 
+def can_monitor(user, rt):
+    return rt.monitor and all(
+        user.permissions.check_entity(rt.options[k], POLICY_READ)
+        for k in ("supply_pressure", "supply_flow")
+        if rt.options.get(k)
+    )
+
+
 def message(k, r):
     title = "Water Watch ZA · " + TRIGGERS[k]
-    if k == "low":
+    if k == "household":
+        title = "Water Watch ZA · " + r["status"]
+        before = f"{r['previous']:.2f} → " if r["previous"] is not None else ""
+        body = f"Pressure {before}{r['bar']:g} bar"
+        if r["flowing"] is not None:
+            body += " · Flow detected" if r["flowing"] else " · No flow detected"
+        if r.get("context"):
+            body += "\n" + r["context"]
+    elif k == "low":
         body = f"Storage at {r['percent']}% on {r['date']}."
     elif k == "restriction":
         body = f"Cape Town · {r['level']}. Check City guidance."
@@ -91,10 +109,23 @@ async def send(hass, runtime, events):
             phone = phones(hass, user).get(pref["phone"])
             if not phone:
                 continue
-            try:
-                await hass.services.async_call(
-                    "notify", phone[1], message(kind, row), blocking=True
+            if kind == "household" and not can_monitor(user, runtime):
+                continue
+            payload = message(kind, row)
+            tank = pref.get("reserve")
+            if (
+                kind == "household"
+                and tank
+                and all(
+                    user.permissions.check_entity(tank[k], POLICY_READ)
+                    for k in ("tank", "average")
+                    if tank.get(k)
                 )
+            ):
+                if details := reserve_text(hass.states, tank):
+                    payload["message"] += "\n" + details
+            try:
+                await hass.services.async_call("notify", phone[1], payload, blocking=True)
             except (HomeAssistantError, TimeoutError):
                 _LOGGER.warning("Companion notification failed")
                 continue
@@ -109,6 +140,12 @@ async def send(hass, runtime, events):
         vol.Optional("phone"): str,
         vol.Optional("events"): [vol.In(ALERTS)],
         vol.Optional("following"): [int],
+        vol.Optional("reserve"): {
+            vol.Required("tank"): cv.entity_id,
+            vol.Optional("average"): cv.entity_id,
+            vol.Optional("capacity"): vol.All(vol.Coerce(float), vol.Range(min=1, max=10000000)),
+            vol.Optional("typical"): vol.All(vol.Coerce(float), vol.Range(min=1, max=1000000)),
+        },
     }
 )
 @websocket_api.async_response
@@ -121,6 +158,10 @@ async def handle(hass, connection, msg):
         )
         return
     rt = entries[0].runtime_data
+    monitor = can_monitor(user, rt)
+    labels = {
+        k: v for k, v in ALERTS.items() if (monitor if k == "household" else rt.city or k == "low")
+    }
     devices = phones(hass, user)
     region = rt.options["region"]
     store, items = hass.data[PREFS]
@@ -159,6 +200,9 @@ async def handle(hass, connection, msg):
         following = {}
         store.async_delay_save(lambda: items, 1)
     elif msg["action"] == "save":
+        if set(msg.get("events", [])) - labels.keys():
+            connection.send_error(msg["id"], "invalid_choice", "Review the available alerts.")
+            return
         refs = {str(i) for i in msg.get("following", [])}
         active = {
             str(r["id"])
@@ -178,6 +222,8 @@ async def handle(hass, connection, msg):
             "events": sorted(set(msg.get("events", []))),
             "following": following,
         }
+        if "household" in pref["events"] and "reserve" in msg:
+            pref["reserve"] = msg["reserve"]
         store.async_delay_save(lambda: items, 1)
     connection.send_result(
         msg["id"],
@@ -187,7 +233,16 @@ async def handle(hass, connection, msg):
             "phone": pref.get("phone"),
             "events": pref.get("events", []),
             "following": list(following),
-            "labels": ALERTS if rt.city else {"low": TRIGGERS["low"]},
+            "labels": labels,
+            "monitor": {
+                "status": rt.monitor.status,
+                "limit": rt.monitor.limit,
+                "minutes": rt.monitor.hold.total_seconds() / 60,
+                "pressure": rt.options["supply_pressure"],
+                "flow": rt.options.get("supply_flow"),
+            }
+            if monitor
+            else None,
         },
     )
 

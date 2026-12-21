@@ -122,17 +122,50 @@ def test_card(tmp_path):
         click("station:0")
         assert p.locator(".weekly").count() == 1
         assert "Gauteng" in p.locator("main").inner_text()
-        assert (
-            p.evaluate(
-                """() => { const editor=card.constructor.getConfigElement(); editor.setConfig(card.c); editor.hass=card.h;return editor.querySelector("ha-form").schema.length }"""
-            )
-            == 13
-        )
         p.evaluate("card.setConfig({...card.c,compact:true})")
         assert p.locator(".compact").count() == 1
         click("expand")
         assert p.locator("nav").is_visible()
         assert not errors
+        browser.close()
+
+
+def test_card_theme(tmp_path):
+    file = tmp_path / "theme.html"
+    file.write_text(render(), encoding="utf8")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        p = browser.new_page(reduced_motion="reduce")
+        p.goto(file.as_uri())
+        assert p.evaluate("card.constructor.getStubConfig().theme") == "ha"
+        # Existing configurations omit the theme. Simulate the dashboard changing
+        # its CSS variables without sending new sensor data or rebuilding the card.
+        p.evaluate("""() => {
+            window.editor = card.constructor.getConfigElement()
+            editor.setConfig(card.c)
+            editor.hass = card.h
+            editor.addEventListener("config-changed", e => card.setConfig(e.detail.config))
+            window.choose = theme => editor.form.dispatchEvent(new CustomEvent("value-changed", {
+                detail: {value: {...editor.form.data, theme}}
+            }))
+            card.style.cssText = "--card-background-color:#fff;--primary-text-color:#212121"
+        }""")
+        assert p.evaluate("editor.form.data.theme") == "ha"
+        assert p.evaluate("""editor.form.schema.find(s => s.name === "theme")
+            .selector.select.options.map(o => o.value)""") == ["ha", "midnight"]
+        card = p.locator("ha-card")
+        assert card.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(255, 255, 255)"
+        assert card.evaluate("e => getComputedStyle(e).color") == "rgb(33, 33, 33)"
+        p.evaluate("card.style.cssText = '--ha-card-background:#202123;--primary-text-color:#eee'")
+        assert card.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(32, 33, 35)"
+        assert card.evaluate("e => getComputedStyle(e).color") == "rgb(238, 238, 238)"
+        p.evaluate("choose('midnight')")
+        assert p.evaluate("card.c.theme") == "midnight"
+        assert p.evaluate("card.c.tank") == "sensor.tank"
+        assert card.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(9, 25, 41)"
+        assert card.evaluate("e => getComputedStyle(e).color") == "rgb(242, 249, 255)"
+        p.evaluate("choose('ha')")
+        assert card.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(32, 33, 35)"
         browser.close()
 
 

@@ -15,6 +15,9 @@ const icons = {
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
   check: "m4 12 5 5L20 6",
   pulse: "M2 12h5l3-9 4 18 3-9h5",
+  expand: "M9 4H4V9M15 4H20V9M20 15V20H15M9 20H4V15",
+  reset: "M4 5V10H9M4 10A8 8 0 1 1 6 18",
+  search: "M16 16L21 21M18 10A8 8 0 1 1 2 10A8 8 0 0 1 18 10",
   target: "M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 1v6m0 10v6M1 12h6m10 0h6",
 };
 const tabs = {
@@ -24,6 +27,40 @@ const tabs = {
   dams: "Dams",
   home: "My water",
 };
+const sections = {
+  storage: "Dam levels",
+  supply: "Local supply notices",
+  household: "Household supply",
+  stats: "Statistics",
+  nearby: "Nearby notices",
+  province: "Provincial report",
+};
+const metrics = {
+  incidents: "Local incidents",
+  planned: "Planned work",
+  restrictions: "Restrictions",
+  groups: "Dam groups",
+  week: "Last week",
+  year: "Last year",
+};
+const layouts = {
+  tabs: ["Tabs", tabs],
+  sections: ["Overview sections", sections],
+  stats: ["Overview statistics", metrics],
+};
+function ordered(config, group) {
+  const keys = Object.keys(layouts[group][1]);
+  const order = config[group + "_order"];
+  return [...new Set([...(Array.isArray(order) ? order : []), ...keys])].filter(
+    (k) => keys.includes(k),
+  );
+}
+function visibleKeys(config, group) {
+  const hidden = config["hidden_" + group];
+  return ordered(config, group).filter(
+    (k) => !Array.isArray(hidden) || !hidden.includes(k),
+  );
+}
 const pinLabels = {
   dams: "Dams",
   incidents: "Incidents",
@@ -117,9 +154,23 @@ function chart(data) {
 <circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="4" fill="#fff"/></svg>
 <div class="line"><small>${date(data[0][0])}</small><small>${date(data.at(-1)[0])}</small></div></div>`;
 }
+let suburbRequest;
+function loadSuburbs() {
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.4.0").then((r) =>
+    r.json(),
+  ));
+}
+function center(r) {
+  return r?.rings[0]?.reduce(
+    ([x, y], [a, b], _, s) => [x + a / s.length, y + b / s.length],
+    [0, 0],
+  );
+}
+const cardTheme = (config) => (config.theme === "midnight" ? "midnight" : "ha");
+
 class Editor extends HTMLElement {
   setConfig(c) {
-    this.c = c;
+    this.c = { smart: true, ...c, theme: cardTheme(c) };
     this.update();
   }
   set hass(h) {
@@ -132,6 +183,8 @@ class Editor extends HTMLElement {
       const f = (this.form = document.createElement("ha-form"));
       let labels = {
         title: "Card title",
+        theme: "Theme",
+        smart: "Prioritise active incidents and low pressure",
         tab: "Opening view",
         ...sensors,
         compact: "Compact overview",
@@ -145,6 +198,18 @@ class Editor extends HTMLElement {
       f.schema = [
         { name: "title", selector: { text: {} } },
         {
+          name: "theme",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "ha", label: "Home Assistant (default)" },
+                { value: "midnight", label: "Midnight" },
+              ],
+            },
+          },
+        },
+        {
           name: "tab",
           selector: {
             select: {
@@ -156,6 +221,7 @@ class Editor extends HTMLElement {
             },
           },
         },
+        { name: "smart", selector: { boolean: {} } },
         { name: "compact", selector: { boolean: {} } },
         {
           name: "map_view",
@@ -165,6 +231,7 @@ class Editor extends HTMLElement {
               options: [
                 { value: "combined", label: "City & six dams" },
                 { value: "city", label: "City close-up" },
+                { value: "nearby", label: "Near me · auto-centre" },
                 { value: "province", label: "Western Cape" },
               ],
             },
@@ -199,19 +266,81 @@ class Editor extends HTMLElement {
         })),
       ];
       f.addEventListener("value-changed", (e) => {
-        this.c = { ...e.detail.value, type: this.c.type };
-        this.dispatchEvent(
-          new CustomEvent("config-changed", {
-            detail: { config: this.c },
-            bubbles: true,
-            composed: true,
-          }),
-        );
+        const config = { ...this.c };
+        for (const field of f.schema) delete config[field.name];
+        this.change({ ...config, ...e.detail.value, type: this.c.type }, true);
       });
-      this.append(f);
+      const container = document.createElement("div");
+      this.layout = container.attachShadow({ mode: "open" });
+      this.append(f, container);
+      this.layout.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        const { group, key, step } = b.dataset;
+        const order = ordered(this.c, group);
+        const i = order.indexOf(key);
+        order.splice(i, 1);
+        order.splice(i + Number(step), 0, key);
+        this.change({ ...this.c, [group + "_order"]: order });
+      });
+      this.layout.addEventListener("change", (e) => {
+        const { group, key } = e.target.dataset;
+        const prop = "hidden_" + group;
+        const hidden = new Set(this.c[prop] || []);
+        if (e.target.checked) hidden.delete(key);
+        else hidden.add(key);
+        this.change({ ...this.c, [prop]: [...hidden] });
+      });
     }
     this.form.hass = this.h;
     this.form.data = this.c;
+    const signature = JSON.stringify(
+      Object.keys(layouts).map((g) => [
+        ordered(this.c, g),
+        visibleKeys(this.c, g),
+      ]),
+    );
+    if (signature === this.signature) return;
+    this.signature = signature;
+    const open = this.layout.querySelector("details")?.open;
+    this.layout.innerHTML = `<style>
+      details{margin:12px 0;padding:12px;border:1px solid var(--divider-color,#8885);border-radius:12px}
+      summary,button,label,input{cursor:pointer}summary{font-weight:600}
+      section{display:flex;gap:6px;align-items:center;padding:3px 0}
+      label{flex:1} input{accent-color:var(--primary-color);margin-right:8px}
+      button{border:0;border-radius:8px;background:var(--secondary-background-color,#8882);color:inherit;font-size:18px;width:36px;height:36px}
+      button:disabled{opacity:.3;cursor:default}p{color:var(--secondary-text-color);font-size:13px}
+      h4{margin:14px 0 6px}
+    </style><details ${open ? "open" : ""}><summary>Layout and visibility</summary>
+    <p>Tick items to show them and use the arrows to change their order. Only items for your coverage appear on the card. Urgent items move first when prioritisation is enabled.</p>
+    ${Object.entries(layouts)
+      .map(([group, [title, labels]]) => {
+        const order = ordered(this.c, group),
+          shown = visibleKeys(this.c, group);
+        return (
+          `<h4>${title}</h4>` +
+          order
+            .map((key, i) => {
+              const data = `data-group="${group}" data-key="${key}"`;
+              const checked = shown.includes(key);
+              return `<section><label><input type="checkbox" ${data} ${checked ? "checked" : ""} ${checked && shown.length === 1 && group !== "stats" ? "disabled" : ""}>${labels[key]}</label>
+        ${[-1, 1].map((step) => `<button type="button" ${data} data-step="${step}" aria-label="Move ${labels[key]} ${step < 0 ? "up" : "down"}" ${!order[i + step] ? "disabled" : ""}>${step < 0 ? "↑" : "↓"}</button>`).join("")}</section>`;
+            })
+            .join("")
+        );
+      })
+      .join("")}</details>`;
+  }
+  change(config, fromForm = false) {
+    this.c = config;
+    if (!fromForm) this.update();
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        detail: { config },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 }
 class Water extends HTMLElement {
@@ -219,14 +348,44 @@ class Water extends HTMLElement {
     return document.createElement("water-watch-za-editor");
   }
   static getStubConfig() {
-    return { tab: "overview" };
+    return { tab: "overview", theme: "ha", smart: true };
   }
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.3.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.4.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
+    // Keep the input focused until a suggestion's click has been handled.
+    this.el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".matches button")) e.preventDefault();
+    });
+    this.el.addEventListener("focusout", (e) => {
+      if (
+        e.target.matches(".map-search input") &&
+        !e.relatedTarget?.closest(".matches")
+      ) {
+        const box = this.el.querySelector(".matches");
+        if (box) box.replaceChildren();
+      }
+    });
+    this.el.addEventListener("focusin", (e) => {
+      if (e.target.matches(".map-search input")) this.suggest(e.target);
+    });
+    this.el.addEventListener("input", (e) => {
+      if (e.target.matches(".map-search input")) this.suggest(e.target);
+    });
     this.el.addEventListener("keydown", (e) => {
+      if (e.target.matches(".map-search input")) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.click("search");
+        }
+        if (e.key === "Escape" && e.target.value) {
+          e.preventDefault();
+          e.target.value = "";
+          this.suggest(e.target);
+        }
+      }
       if (e.target.matches("g[data-a]") && ["Enter", " "].includes(e.key)) {
         e.preventDefault();
         this.click(e.target.dataset.a);
@@ -237,7 +396,10 @@ class Water extends HTMLElement {
     );
     this.el.addEventListener(
       "cancel",
-      () => {
+      (e) => {
+        e.preventDefault();
+        if (e.target.classList.contains("map-full"))
+          return this.click("fullscreen");
         this.overlay = null;
         this.paint();
       },
@@ -247,13 +409,21 @@ class Water extends HTMLElement {
   }
   setConfig(c) {
     this.c = c;
+    this.el.dataset.theme = cardTheme(c);
     this.tab = c.tab || "overview";
+    this.fullMap = false;
+    this.resetView();
     this.expanded = false;
     this.hiddenPins = new Set(c.hidden_layers || []);
-    this.regionalMap = c.map_view === "province";
-    this.closeUp = c.map_view === "city";
-    this.wide = this.tab === "map";
     this.paint();
+  }
+  resetView() {
+    this.regionalMap = this.c.map_view === "province";
+    this.closeUp = this.c.map_view === "city";
+    this.wide = this.tab === "map" && this.c.map_view !== "nearby";
+    this.focusPoint = this.dam = this.station = this.placeName = null;
+    this.selected = 0;
+    this.zoom = 1;
   }
   set hass(h) {
     const old = this.h;
@@ -278,15 +448,25 @@ class Water extends HTMLElement {
       this.key = entity;
       this.request();
     } else if (
-      this.tab === "home" &&
-      [...Object.keys(sensors), "average"].some(
-        (k) => h.states[this.c?.[k]] !== old?.states[this.c?.[k]],
-      )
+      (this.tab === "home" ||
+        this.tab === "overview" ||
+        (this.c?.compact && !this.expanded)) &&
+      [...Object.keys(sensors), "average"].some((k) => {
+        const id = this.data?.monitor?.[k] || this.c?.[k];
+        return (
+          h.states[id] !== old?.states[id] ||
+          h.states[this.c?.[k]] !== old?.states[this.c?.[k]]
+        );
+      })
     )
       this.paint();
   }
   connectedCallback() {
     if (this.h && this.key) this.request();
+    this.onResize = () => {
+      if (this.fullMap && !this.overlay) this.paint();
+    };
+    window.addEventListener("resize", this.onResize);
     this.timer = setInterval(() => {
       if (this.error && this.key) this.request();
       else this.paint();
@@ -294,6 +474,7 @@ class Water extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this.timer);
+    window.removeEventListener("resize", this.onResize);
   }
   getCardSize() {
     return this.c?.compact && !this.expanded ? 4 : 10;
@@ -309,10 +490,20 @@ class Water extends HTMLElement {
       let d = await this.h.callWS({ type, ...extra });
       if (this.key && this.h.user?.id === user) {
         this.data = d;
+        if (d.city && !this.suburbs) {
+          loadSuburbs()
+            .then((points) => {
+              this.suburbs = points;
+              if (this.tab === "map" && this.isConnected) this.paint();
+            })
+            .catch(() => {
+              suburbRequest = null;
+            });
+        }
         this.error = null;
         if (extra.action) {
           this.overlay = null;
-          this.el.querySelector("dialog")?.close();
+          this.el.querySelector(".popup")?.close();
         }
       }
     } catch (e) {
@@ -478,11 +669,61 @@ class Water extends HTMLElement {
     let names = Object.keys(this.data.sites || {});
     if (!names.length) return "";
     let selected = this.dam || names[0];
-    return `<div class="heading"><strong>Dam outlook</strong></div><div class="chips">${names.map((n, i) => `<button class="pill" data-a="dam:${i}" aria-pressed="${selected === n}">${esc(n)}</button>`).join("")}</div>${this.rain(selected)}<button class="link" data-a="finddam:${names.indexOf(selected)}">${icon("pin", 15)} Show on map</button>`;
+    return `<div class="heading"><strong>Dam outlook</strong></div><div class="chips">${names.map((n, i) => `<button class="pill" data-a="dam:${i}" aria-pressed="${selected === n}">${esc(n)}</button>`).join("")}</div>${this.rain(selected)}${this.views.includes("map") ? `<button class="link" data-a="finddam:${names.indexOf(selected)}">${icon("pin", 15)} Show on map</button>` : ""}`;
+  }
+  household() {
+    const monitor = this.data.monitor;
+    const pressure = this.h.states[monitor?.pressure || this.c.pressure];
+    const flow = this.h.states[monitor ? monitor.flow : this.c.flow];
+    if (!monitor && !pressure && !flow) return "";
+    const reading = (s, label) =>
+      s &&
+      !["unknown", "unavailable", ""].includes(s.state) &&
+      Number.isFinite(Number(s.state))
+        ? `${label} ${esc(s.state)} ${esc(s.attributes.unit_of_measurement)}`
+        : "";
+    const details = [
+      reading(pressure, "Pressure"),
+      reading(flow, "Flow"),
+    ].filter(Boolean);
+    const tone = this.lowSupply
+      ? "red"
+      : monitor?.status === "Pressure normal"
+        ? ""
+        : "gray";
+    const info = monitor
+      ? monitor.status === "Reading unavailable"
+        ? "Check sensor units and updates within 30 minutes"
+        : `Alert below ${monitor.limit} bar for ${monitor.minutes} min`
+      : "Enable background monitoring in the integration settings";
+    return `<div class="supply household ${tone}"><div class="line"><span class="status-title">${icon("pulse")}${esc(monitor?.status || "Household readings")}</span>
+      ${this.views.includes("home") && this.tab !== "home" ? `<button class="link" data-a="tab:home">My water ${icon("arrow", 14)}</button>` : ""}</div>
+      <small>${details.join(" · ") || "Readings unavailable"}</small><small>${info}</small>
+      ${this.lowSupply && this.data.city ? `<small>${this.activeLocal.length ? "Local incident reported · " + esc(this.activeLocal[0].area) : this.f.unplanned ? "No active local incident reported" : "City incident feed unavailable"}</small>` : ""}</div>`;
+  }
+  get lowSupply() {
+    return [
+      "Low pressure",
+      "Possible interruption",
+      "Checking low pressure",
+    ].includes(this.data.monitor?.status);
+  }
+  get activeLocal() {
+    return this.local.filter(
+      (r) => !r.planned && !(Date.parse(r.start) > this.now),
+    );
   }
   compact() {
     let report = this.data.city ? this.f.storage : this.f.province;
-    return `<main class="compact">${this.data.city ? this.status() : this.municipal()}<button class="line panel province" data-a="expand">${icon("dams")}<span>${this.data.city ? "Cape Town dams" : esc(this.data.provinceName)}<small>${date(report?.date)}</small></span><strong>${pct(report?.percent)}</strong>${icon("arrow", 15)}</button></main>`;
+    const sections = visibleKeys(this.c, "sections");
+    const info = sections.includes("supply")
+      ? this.data.city
+        ? this.status()
+        : this.municipal()
+      : "";
+    const household =
+      sections.includes("household") && this.lowSupply ? this.household() : "";
+    return `<main class="compact">${household}${info}<button class="line panel province" data-a="expand">${icon("dams")}<span>${sections.includes("storage") ? (this.data.city ? "Cape Town dams" : esc(this.data.provinceName)) : "Expand dashboard"}<small>${sections.includes("storage") ? date(report?.date) : ""}</small></span><strong>${sections.includes("storage") ? pct(report?.percent) : ""}</strong>${icon("arrow", 15)}</button></main>`;
   }
   async testPhone() {
     const el = this.el.querySelector("[data-a=test]"),
@@ -491,7 +732,7 @@ class Water extends HTMLElement {
     el.disabled = true;
     result.textContent = "Sending…";
     try {
-      const phone = this.el.querySelector("select").value;
+      const phone = this.el.querySelector('select[name="phone"]').value;
       const reply = await this.h.callWS({ type, action: "test", phone });
       result.textContent = reply?.demo
         ? "Demo only. Nothing was sent."
@@ -504,8 +745,34 @@ class Water extends HTMLElement {
       el.disabled = false;
     }
   }
+  suggest(input) {
+    const query = input.value.trim().toUpperCase();
+    const box = this.el.querySelector(".matches");
+    const names = Object.keys(this.suburbs || {});
+    this.matches = query
+      ? names
+          .filter((k) => k.includes(query))
+          .sort((a, b) => a.indexOf(query) - b.indexOf(query))
+          .slice(0, 6)
+      : [];
+    box.innerHTML = !query
+      ? ""
+      : this.matches.length
+        ? this.matches
+            .map((n, i) => `<button data-a="search:${i}">${esc(n)}</button>`)
+            .join("")
+        : `<small>${this.suburbs ? "No suburb found" : "Suburb index unavailable"}</small>`;
+  }
   enablePan() {
     const map = this.el.querySelector(".map>svg");
+    if (this.restoreQuery !== undefined && map) {
+      const input = this.el.querySelector(".map-search input");
+      if (input) {
+        input.value = this.restoreQuery;
+        input.focus({ preventScroll: true });
+      }
+      delete this.restoreQuery;
+    }
     if (!map) return;
     let drag;
     map.onpointerdown = (e) => {
@@ -550,6 +817,36 @@ class Water extends HTMLElement {
   click(a) {
     if (!a) return;
     let [cmd, val] = a.split(":");
+    if (cmd === "fullscreen") {
+      this.fullMap = !this.fullMap;
+      if (this.fullMap) this.el.style.minHeight = this.el.clientHeight + "px";
+      else this.el.querySelector(".map-full")?.close();
+    }
+    if (cmd === "reset") this.resetView();
+    if (cmd === "search") {
+      const name = this.matches?.[Number(val || 0)];
+      if (!name) return;
+      this.resetView();
+      this.wide = true;
+      this.regionalMap = false;
+      this.closeUp = true;
+      this.el.querySelector(".map-search input")?.blur();
+      this.placeName = name;
+      this.focusPoint = this.suburbs[name];
+      this.zoom = 3;
+    }
+    if (
+      [
+        "layer",
+        "scope",
+        "station",
+        "locate",
+        "finddam",
+        "dam",
+        "regional",
+      ].includes(cmd)
+    )
+      this.placeName = null;
     if (cmd === "pins") {
       if (this.hiddenPins.has(val)) this.hiddenPins.delete(val);
       else this.hiddenPins.add(val);
@@ -569,6 +866,7 @@ class Water extends HTMLElement {
     }
     if (cmd === "layer") {
       this.regionalMap = val === "2";
+      this.wide = true;
       this.closeUp = val === "1";
       this.zoom = 1;
       this.selected = 0;
@@ -619,15 +917,15 @@ class Water extends HTMLElement {
     if (cmd === "tab") {
       this.province = false;
       this.tab = val;
-      this.selected = 0;
-      this.zoom = 1;
-      this.wide = val === "map";
-      this.regionalMap = this.c.map_view === "province";
-      this.closeUp = this.c.map_view === "city";
-      this.station = null;
+      this.resetView();
     }
     if (cmd === "scope") {
       this.wide = !this.wide;
+      this.placeName = null;
+      if (this.tab === "map") {
+        this.regionalMap = false;
+        this.closeUp = !this.wide;
+      }
       this.selected = 0;
       this.zoom = 1;
     }
@@ -652,6 +950,7 @@ class Water extends HTMLElement {
       }
       this.selected = Number(val) === this.selected ? 0 : Number(val);
     }
+    if (cmd === "zoom" && val === "reset") this.placeName = null;
     if (cmd === "zoom")
       this.zoom =
         val === "reset"
@@ -665,7 +964,7 @@ class Water extends HTMLElement {
     if (cmd === "more") this.limit = (this.limit || 8) + 12;
     if (cmd === "close") {
       this.overlay = null;
-      this.el.querySelector("dialog")?.close();
+      this.el.querySelector(".popup")?.close();
     }
     if (["phone", "feeds"].includes(cmd)) {
       this.overlay = cmd;
@@ -679,6 +978,21 @@ class Water extends HTMLElement {
         phone: fd.get("phone") || "",
         events: fd.getAll("events"),
         following: fd.getAll("following").map(Number),
+        ...(fd.getAll("events").includes("household") && this.c.tank
+          ? {
+              reserve: {
+                tank: this.c.tank,
+                ...(this.c.capacity > 0
+                  ? { capacity: Number(this.c.capacity) }
+                  : {}),
+                ...(this.c.average
+                  ? { average: this.c.average }
+                  : this.c.typical > 0
+                    ? { typical: Number(this.c.typical) }
+                    : {}),
+              },
+            }
+          : {}),
       });
     }
     this.paint();
@@ -690,42 +1004,76 @@ class Water extends HTMLElement {
 <div class="read">${report ? "Storage · " + date(report.date) : "Check data sources"}</div></div>`;
   }
   overview() {
-    let d = this.data,
+    const d = this.data,
       f = this.f,
       main = d.city ? f.storage : f.province;
-    let html = this.hero(main, d.city) + (d.city ? this.status() : "");
-    if (!d.city)
-      return (
-        html +
-        `<div class="stats">${[
-          ["dams", "Dam groups", main?.dams.length],
-          ["clock", "Last week", pct(main?.lastWeek)],
-          ["work", "Last year", pct(main?.lastYear)],
-        ]
-          .map(
-            ([i, label, v]) =>
-              `<button data-a="tab:dams">${icon(i)}<b>${v ?? "—"}</b>${label}</button>`,
-          )
-          .join(
-            "",
-          )}</div><div class="panel"><strong>Provincial coverage</strong><p>Weekly storage and threshold alerts for ${esc(d.provinceName)}. Municipal service notices are available in Cape Town only.</p></div>` +
-        this.municipal() +
-        this.reservoirs(main?.dams.slice(0, 4)) +
-        `<button class="link" data-a="tab:dams">All reported dams ${icon("arrow", 15)}</button>`
-      );
-    const urgent = this.local.filter((r) => !r.planned),
-      plans = this.local.filter((r) => r.planned),
-      restr = f.restriction;
+    const active = this.activeLocal;
+    const priority = this.c.smart !== false;
+    const urgent = this.local.filter((r) => !r.planned);
+    const plans = this.local.filter((r) => r.planned);
+    const values = d.city
+      ? {
+          incidents: [
+            f.unplanned ? urgent.length : "—",
+            "map",
+            "alert",
+            urgent.length ? "amber" : "",
+          ],
+          planned: [f.planned ? plans.length : "—", "work", "work", "blue"],
+          restrictions: [f.restriction?.level || "—", "feeds", "drop"],
+        }
+      : {
+          groups: [main?.dams.length ?? "—", "dams", "dams"],
+          week: [pct(main?.lastWeek), "dams", "clock"],
+          year: [pct(main?.lastYear), "dams", "work"],
+        };
+    const stats = visibleKeys(this.c, "stats")
+      .filter((k) => Object.hasOwn(values, k))
+      .map((k) => {
+        const [value, dest, symbol, tone = ""] = values[k];
+        const action =
+          dest === "feeds"
+            ? "feeds"
+            : this.views.includes(dest)
+              ? "tab:" + dest
+              : null;
+        return `<button class="${tone}" ${action ? `data-a="${action}"` : "disabled"}>${icon(symbol)}<b>${esc(value)}</b>${metrics[k]}</button>`;
+      });
+    const nearby = priority
+      ? [...active, ...this.local.filter((r) => !active.includes(r))]
+      : [...urgent, ...plans];
+    const blocks = {
+      storage: this.hero(main, d.city),
+      supply: d.city ? this.status() : this.municipal(),
+      household: this.household(),
+      stats: stats.length
+        ? `<div class="stats" style="--columns:${stats.length}">${stats.join("")}</div>`
+        : "",
+      nearby: d.city
+        ? `<div class="line heading"><strong>Near you</strong>${this.views.includes("map") ? '<button class="link" data-a="tab:map">Open map</button>' : ""}</div>
+      <div class="areas">${icon("pin", 15)} ${esc([...d.suburbs, d.radius ? d.radius + " km from home" : ""].filter(Boolean).join(" · ").toLowerCase())}</div>
+      ${this.list(nearby.slice(0, 3), !f.unplanned || !f.planned, "No open notices for your areas")}`
+        : "",
+      province: d.city
+        ? `<button class="line panel province" ${this.views.includes("dams") ? 'data-a="regional"' : "disabled"}>${icon("dams")}<span>${esc(d.provinceName)} dams<small>Weekly · ${date(f.province?.date)}</small></span><strong>${pct(f.province?.percent)}</strong>${this.views.includes("dams") ? icon("arrow", 16) : ""}</button>`
+        : `<div class="panel"><strong>Provincial coverage</strong><p>Weekly storage and threshold alerts for ${esc(d.provinceName)}. Municipal service notices are available in Cape Town only.</p></div>` +
+          this.reservoirs(main?.dams.slice(0, 4)) +
+          (this.views.includes("dams")
+            ? '<button class="link" data-a="tab:dams">All reported dams</button>'
+            : ""),
+    };
+    const order = visibleKeys(this.c, "sections");
+    if (priority) {
+      const first = [
+        ...(this.lowSupply ? ["household"] : []),
+        ...(d.city && active.length ? ["supply", "nearby"] : []),
+      ];
+      const rank = (k) => (first.includes(k) ? first.indexOf(k) : first.length);
+      order.sort((a, b) => rank(a) - rank(b));
+    }
     return (
-      html +
-      `<div class="stats">
-<button class="${urgent.length ? "amber" : ""}" data-a="tab:map">${icon("alert")}<b>${f.unplanned ? urgent.length : "—"}</b>Local incidents</button>
-<button class="blue" data-a="tab:work">${icon("work")}<b>${f.planned ? plans.length : "—"}</b>Planned work</button>
-<button data-a="feeds">${icon("drop")}<b>${esc(restr?.level || "—")}</b>Restrictions</button></div>
-<div class="line heading"><strong>Near you</strong><button class="link" data-a="tab:map">Open map ${icon("arrow", 15)}</button></div>
-<div class="areas">${icon("pin", 15)} ${esc([...d.suburbs, d.radius ? d.radius + " km from home" : ""].filter(Boolean).join(" · ").toLowerCase())}</div>
-${this.list([...urgent, ...plans].slice(0, 3), !f.unplanned || !f.planned, "No open notices for your areas")}
-<button class="line panel province" data-a="regional">${icon("dams")}<span>${esc(d.provinceName)} dams<small>Weekly · ${date(f.province?.date)}</small></span><strong>${pct(f.province?.percent)}</strong>${icon("arrow", 16)}</button>`
+      order.map((k) => blocks[k]).join("") ||
+      '<div class="panel">Choose overview sections in the card editor.</div>'
     );
   }
   list(rows, missing, empty) {
@@ -748,7 +1096,7 @@ ${
 ${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST</p>
 <div class="areas">${esc(r.suburbs.join(" · ").toLowerCase())} ${r.distance == null ? "" : " · " + r.distance.toFixed(1) + " km from home"}</div>
 <div class="actions"><button data-a="phone:${r.id}">${icon("bell", 16)} ${this.data.following.includes(String(r.id)) ? "Following" : "Follow"}</button>
-${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon("map", 16)} Locate</button>` : ""}</div></div>`
+${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon("map", 16)} Locate</button>` : ""}</div></div>`
     : ""
 }</div>`;
             })
@@ -765,12 +1113,31 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     let rows = (this.wide ? this.all : this.local).filter(
       (r) => map || r.planned,
     );
+    if (map && this.placeName)
+      rows = rows.filter(
+        (r) =>
+          r.area.toUpperCase() === this.placeName ||
+          r.suburbs.some((s) => s.toUpperCase() === this.placeName),
+      );
     const chosen = rows.find((r) => r.id === this.selected);
     if (map && chosen) rows = [chosen, ...rows.filter((r) => r !== chosen)];
-    const header = `<div class="line heading"><strong>${map ? "Water map" : "Planned work"}${map ? "" : " · " + rows.length}</strong>
-    ${this.data.city ? `<button class="pill" data-a="scope">${this.wide ? "Near me" : "Show citywide"}</button>` : ""}</div>`;
+    const header = `<div class="line heading map-heading"><strong>${map ? "Water map" : "Planned work · " + rows.length}</strong>
+    ${this.data.city ? `<button class="pill" data-a="scope">${this.wide ? "Near me" : "Show citywide"}</button>` : ""}
+    ${
+      map
+        ? `<button data-a="reset" title="Reset view" aria-label="Reset view">${icon("reset")}</button>
+    <button data-a="fullscreen" title="${this.fullMap ? "Exit full screen" : "Full screen"}" aria-label="${this.fullMap ? "Exit full screen" : "Full screen"}">${icon(this.fullMap ? "close" : "expand")}</button>`
+        : ""
+    }</div>`;
+    const search =
+      map && this.data.city
+        ? `<div class="map-search">${icon("search", 16)}
+      <input type="search" aria-label="Find a Cape Town suburb" placeholder="Find a Cape Town suburb" autocomplete="off">
+      ${this.placeName ? `<button data-a="reset" class="link" aria-label="Clear suburb">${esc(this.placeName)} ${icon("close", 14)}</button>` : ""}
+      <div class="matches" aria-live="polite"></div></div>`
+        : "";
     const eventList = this.data.city
-      ? `<p>${this.wide ? "Across Cape Town" : "Your areas"} · ${map ? "Open a pin or notice for details." : "Start times in SAST. Schedules may change."}</p>` +
+      ? `<p>${this.placeName ? esc(this.placeName) : this.wide ? "Across Cape Town" : "Your areas"} · ${map ? "Open a pin or notice for details." : "Start times in SAST. Schedules may change."}</p>` +
         this.list(
           rows,
           !this.f.planned || (map && !this.f.unplanned),
@@ -791,9 +1158,12 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     ${["City & six dams", "City close-up", this.data.provinceName].map((t, i) => `<button class="pill" data-a="layer:${i}" aria-pressed="${regional ? i === 2 : i === (this.closeUp ? 1 : 0)}">${esc(t)}</button>`).join("")}</div>`
       : "";
     return (
+      '<section class="map-stage">' +
       header +
+      search +
       nav +
       this.map(rows, chosen, dams, regional) +
+      '</section><aside class="map-details">' +
       (active
         ? this.reservoirs([active])
         : this.dam
@@ -805,15 +1175,11 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       eventList +
       (regional
         ? `<div class="line heading"><strong>${esc(this.data.provinceName)} · ${dams.length}</strong><small>${date(this.f.province?.date)}</small></div><div class="stationlist">${dams.map((v, i) => `<button class="line" data-a="station:${i}" ${v.point ? "" : "disabled"}><span>${esc(v.name)}<small>${esc(v.station)} ${v.point ? "" : "· Unmapped"}</small></span><b>${pct(v.percent)}</b></button>`).join("")}</div>`
-        : "")
+        : "") +
+      "</aside>"
     );
   }
   map(rows, chosen, dams, regional) {
-    const center = (r) =>
-      r?.rings[0]?.reduce(
-        ([x, y], [a, b], _, s) => [x + a / s.length, y + b / s.length],
-        [0, 0],
-      );
     const home = this.data.home,
       mid = regional ? [25, -29] : [18.78, -33.85],
       km = regional ? 97.25 : 92.35,
@@ -840,22 +1206,57 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
         scale = 0.28;
       }
     }
-    let [x, y] = this.focusPoint || center(chosen) || view;
-    let s = scale * this.zoom;
+    if (!regional && !this.wide) {
+      const points = [
+        home,
+        ...this.data.suburbs.map((k) => this.suburbs?.[k]),
+        ...rows.map(center),
+      ].filter(Boolean);
+      if (points.length) {
+        const xs = points.map((p) => p[0]),
+          ys = points.map((p) => p[1]);
+        const dx = Math.max(...xs) - Math.min(...xs),
+          dy = Math.max(...ys) - Math.min(...ys);
+        view = [Math.min(...xs) + dx / 2, Math.min(...ys) + dy / 2];
+        scale = Math.max(
+          4.2,
+          Math.min(24, 500 / (dx * km), 340 / (dy * 111.195)),
+        );
+      }
+    }
+    const height =
+      this.fullMap && window.innerWidth < 700
+        ? Math.max(
+            480,
+            Math.min(
+              820,
+              Math.floor(
+                ((window.innerHeight - 324) * 640) /
+                  Math.max(280, window.innerWidth - 20),
+              ),
+            ),
+          )
+        : 480;
+    let [x, y] =
+      this.focusPoint ||
+      center(chosen) ||
+      this.suburbs?.[this.placeName] ||
+      view;
+    const s = Math.max(scale, height / span) * this.zoom;
     this.scale = s;
     this.km = km;
     const limitX = Math.max(0, span / 2 - 320 / s) / km,
-      limitY = Math.max(0, span / 2 - 240 / s) / 111.195;
+      limitY = Math.max(0, span / 2 - height / 2 / s) / 111.195;
     x = Math.max(mid[0] - limitX, Math.min(mid[0] + limitX, x));
     y = Math.max(mid[1] - limitY, Math.min(mid[1] + limitY, y));
     this.mapCenter = [x, y];
     const xy = ([a, b]) => [
       320 + (a - x) * km * s,
-      240 - (b - y) * 111.195 * s,
+      height / 2 - (b - y) * 111.195 * s,
     ];
-    const visible = ([a, b]) => a >= 0 && b >= 0 && a <= 640 && b <= 480;
+    const visible = ([a, b]) => a >= 0 && b >= 0 && a <= 640 && b <= height;
     const boxes = [
-        [568, 302, 640, 480],
+        [568, height - 178, 640, height],
         [0, 0, 146, 44],
       ],
       pins = [],
@@ -873,7 +1274,7 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
           L < 3 ||
           T < 3 ||
           R > 637 ||
-          B > 477 ||
+          B > height - 3 ||
           boxes.some(([l, t, r, b]) => l < R && r > L && t < B && b > T)
         )
           continue;
@@ -916,6 +1317,13 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
       boxes.push([a - 14, b - 14, a + 14, b + 14]);
       pins.push(
         `<g class="homepin" transform="translate(${a} ${b})"><circle r="14" fill="#062238" stroke="#7effde" stroke-width="1.6"/><path d="M0 -8 9 0H6V7H-6V0H-9Z" fill="#86ffe8"/></g>`,
+      );
+    }
+    if (this.placeName && this.suburbs?.[this.placeName]) {
+      const [a, b] = xy(this.suburbs[this.placeName]);
+      boxes.push([a - 13, b - 13, a + 13, b + 13]);
+      pins.push(
+        `<g class="suburb-pin" transform="translate(${a} ${b})"><title>${esc(this.placeName)}</title><circle r="10" fill="#272054" stroke="white" stroke-width="2"/><circle r="5" fill="#c7afff"/></g>`,
       );
     }
     const marker = (p, action, title, shape) => {
@@ -1101,7 +1509,7 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
     const key = overruns.length
       ? `<div class="late-key">${icon("clock", 15)} <b>${overruns.length} overdue</b> · Time past estimated end</div>`
       : "";
-    return `${toggles}${key}<div class="map"><svg viewBox="0 0 640 480" aria-label="Water service areas and dams"><g>
+    return `${toggles}${key}<div class="map"><svg viewBox="0 0 640 ${height}" aria-label="Water service areas and dams"><g>
     <image href="${regional ? `${root}za.webp` : `${root}cape.webp`}" x="${xy(mid)[0] - (span / 2) * s}" y="${xy(mid)[1] - (span / 2) * s}" width="${span * s}" height="${span * s}"/>
     ${bounds.join("")}${lines.join("")}${tags.join("")}${pins.join("")}</g></svg>
     <div class="bearing">↑ N &nbsp; · &nbsp; ${regional ? "DWS WEEKLY" : "CAPE TOWN"}</div><div class="zoom"><button data-a="zoom:1.8" aria-label="Zoom in">+</button><button data-a="zoom:0.55" aria-label="Zoom out">−</button><button data-a="zoom:reset" aria-label="Reset zoom">${icon("target")}</button></div></div>
@@ -1158,12 +1566,13 @@ ${this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon
   }
   home() {
     return (
+      this.household() +
       this.reserve() +
       `<div class="heading"><strong>Household sensors</strong></div><p>Choose your existing entities in the visual card editor. Readings stay in Home Assistant.</p><div class="dams">${Object.entries(
         sensors,
       )
         .map(([key, label]) => {
-          const s = this.h.states[this.c[key]],
+          const s = this.h.states[this.c[key] || this.data.monitor?.[key]],
             ok = s && !["unknown", "unavailable"].includes(s.state);
           let value = ok
             ? key === "leak"
@@ -1212,13 +1621,14 @@ ${localAlerts.map(choice).join("")}
 <small>One alert when an open incident passes its estimated end. Closure requires a City update. Planned work is excluded.</small></div>`
     : ""
 }
+${d.labels.household ? `<h4>Household</h4>${choice(["household", d.labels.household])}<small>Uses the pressure monitor configured in Home Assistant.${this.c.tank ? " Includes this card’s tank reading and available reserve estimate." : ""}</small>` : ""}
 <h4>${d.city ? "Other local and city alerts" : "Provincial alerts"}</h4>
 ${Object.entries(d.labels)
-  .filter(([k]) => !incidentKeys.includes(k))
+  .filter(([k]) => k !== "household" && !incidentKeys.includes(k))
   .map(choice)
   .join("")}
 </form>`;
-    return `<dialog aria-label="${notify ? "Notifications" : "Data sources"}"><div class="line"><strong>${notify ? "Notifications" : "Data sources"}</strong><button data-a="close" aria-label="Close">${icon("close")}</button></div>
+    return `<dialog class="popup" aria-label="${notify ? "Notifications" : "Data sources"}"><div class="line"><strong>${notify ? "Notifications" : "Data sources"}</strong><button data-a="close" aria-label="Close">${icon("close")}</button></div>
 ${
   notify
     ? (Object.keys(d.phones).length
@@ -1245,19 +1655,53 @@ ${
   paint() {
     if (!this.c || !this.h) return;
     let d = this.data;
-    if (this.overlay && this.el.querySelector("dialog[open]") && d) {
+    if (this.overlay && this.el.querySelector(".popup[open]") && d) {
       this.el.querySelector(".error").textContent = this.error || "";
       return;
     }
     if (!d) {
       this.overlay = null;
+      this.fullMap = false;
+      this.el.style.minHeight = "";
       this.el.innerHTML = `<div class="panel">Water Watch ZA · ${esc(this.error || (this.key ? "Loading…" : "Check the integration and connection"))} ${this.key && this.error ? '<button data-a="retry">Retry</button>' : ""}</div>`;
       return;
     }
+    if (
+      this.shadowRoot.activeElement?.matches(".map-search input") &&
+      this.tab === "map"
+    ) {
+      this.restoreQuery = this.shadowRoot.activeElement.value;
+    }
     this.now = Date.now();
     this.f = d.feeds;
-    let views = Object.keys(tabs).filter((k) => d.city || k !== "work");
-    if (!views.includes(this.tab)) this.tab = "overview";
+    let views = visibleKeys(this.c, "tabs").filter(
+      (k) => d.city || k !== "work",
+    );
+    if (!views.length) views = ["overview"];
+    this.views = views;
+    if (!views.includes(this.tab)) {
+      this.tab = views[0];
+      this.resetView();
+    }
+    const existing = this.el.querySelector(".map-full");
+    if (this.fullMap && this.tab === "map") {
+      if (!existing)
+        this.el.innerHTML =
+          '<dialog class="map-full" aria-label="Full screen water map"></dialog>';
+      const full = existing || this.el.querySelector(".map-full");
+      const scroll = full.querySelector(".map-details")?.scrollTop || 0;
+      full.innerHTML = this.noticeView();
+      if (!full.open) full.showModal();
+      full.querySelector(".map-details").scrollTop = scroll;
+      this.el.querySelector(".popup")?.remove();
+      if (this.overlay) {
+        this.el.insertAdjacentHTML("beforeend", this.popup());
+        this.el.querySelector(".popup").showModal();
+      }
+      this.enablePan();
+      return;
+    }
+    this.el.style.minHeight = "";
     let health = Object.values(d.health),
       ok = health.filter((x) => x.ok).length;
     let title = this.c.title || "Water Watch";
@@ -1268,13 +1712,13 @@ ${
 ${
   this.c.compact && !this.expanded
     ? this.compact()
-    : `${this.c.compact ? '<button class="link" data-a="expand">Collapse</button>' : ""}<nav>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
+    : `${this.c.compact ? '<button class="link" data-a="expand">Collapse</button>' : ""}<nav ${views.length === 1 ? "hidden" : ""}>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
 <main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.noticeView()}</main>`
 }
 <footer>${d.city ? 'City of Cape Town · <a target="_blank" rel="noopener" href="https://www.waterdashboard.co.za/">Water Dashboard</a> · ' : ""}<a href="https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx" target="_blank" rel="noopener">DWS</a> · SAST</footer>
 ${this.overlay ? this.popup() : ""}</div>`;
     this.enablePan();
-    this.el.querySelector("dialog")?.showModal();
+    this.el.querySelector(".popup")?.showModal();
   }
 }
 if (!customElements.get("water-watch-za")) {

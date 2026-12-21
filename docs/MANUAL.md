@@ -27,6 +27,12 @@ Open that page. Select **Edit dashboard → Add card → By card**, search for *
 
 For a large desktop view, set the section width to **Double** and use the card's **Full width** layout with **Fit height to content**. For a small tile, enable **Compact overview** in the card editor. Tap the storage row to expand it. The editor also offers a title, starting tab and household entities.
 
+Under **Edit card → Theme**, **Home Assistant (default)** follows your dashboard colours, including light and dark mode. This also applies to existing cards without a theme setting. Choose **Midnight** to keep the original dark blue design on that card. In YAML, use `theme: midnight` or `theme: ha`.
+
+Open **Layout and visibility** below the form. Tick the tabs, overview sections and statistics you want, then use the arrows to reorder them. If you hide your opening tab, the first available tab opens. A single tab needs no navigation bar. The coverage profile determines which items have data. For example, planned work only appears for Cape Town. These settings affect this card only.
+
+**Prioritise active incidents and low pressure** is on by default. Active local unplanned notices and pressure warnings move ahead of the dam reading. Scheduled work alone leaves the usual order in place. Hidden sections stay hidden. Turn off prioritisation to keep your chosen order.
+
 | View | How to use it |
 | --- | --- |
 | Overview | Check storage and report date. A change of +2 pp means an increase of two percentage points from last year. Cape Town shows up to three open local notices. Select the Western Cape row for the wider report. |
@@ -45,6 +51,12 @@ An overdue notice means the last reported estimate has passed. Repairs may alrea
 
 ### Choose what appears on the map
 
+Use the expand button for **Full screen**. On a wide display, open notices or dam readings alongside the map. On a phone, scroll below the map for details. The close button or Escape returns to the dashboard with your current view.
+
+In Cape Town, type a suburb and select a suggestion or press Enter. A purple dot marks an approximate point inside that suburb. Search shows notices naming the suburb, including unmapped ones in the list. A suburb can have no matching notices. **Near me** fits the watched suburbs and mapped local notices, plus the home point if enabled. Choose **Near me · auto-centre** as the opening map to start there. No browser location permission is needed.
+
+**Reset view** clears search, pan and selections, restoring your opening map and scope while keeping your current pin toggles. **Reset zoom** resets pan and zoom within the current map layer.
+
 Tap **Dams**, **Incidents**, **Planned** or **Home** above the map. A check mark means the layer is visible. Hiding a layer also hides its labels or affected areas. Counts refer to mapped items in the current selection, including those outside the visible area. Home appears only if you have enabled the optional home marker in the integration settings. Hiding the marker on the card does not remove its coordinates from the sensor. Filtering pins leaves the notice list, notifications and polling unchanged. Choosing a specific dam or using **Show on map** reveals its layer.
 
 To save a default, edit the dashboard card and choose **Cape Town opening map** and **Map layers hidden on opening**. Save the card. For an incidents view, choose **City close-up** and hide **Dams** and **Planned work**. For a reservoir view, choose **Western Cape** and hide **Incidents** and **Planned work**. You can use two copies of the card with different defaults on the same dashboard. Set **Opening view** to **Live map** to open directly on the map.
@@ -56,6 +68,20 @@ Every profile has a map. Provincial maps show the selected report's dams and a s
 **Red** means an active local unplanned notice. **Amber** indicates reported work, **green** means both City feeds returned without an open match and **grey** warns of incomplete coverage. A reported incident takes priority over an incomplete feed. Colours describe service notices, which also include sanitation. Expand a notice for its elapsed time, estimated end and overdue status.
 
 Choose **30 days** to check local unplanned incident frequency and observed time. The integration stores incident identifiers, brief descriptions, areas and timestamps locally. It starts with the first successful observation after installing 0.2.0. Overlapping observations count once. Gaps after failed polls, missing notices and extended offline periods do not add duration. The list shows the latest 100 records. A closed or missing notice cannot verify supply at your property. Changing the watched areas starts a fresh history. The **Local supply notices**, **Local incidents in 30 days** and **Observed incident time in 30 days** sensors work with the visual automation editor.
+
+## Monitor household supply
+
+1. In **Settings → Devices & services → Water Watch ZA → Configure**, choose your existing coverage. Select a mains pressure sensor under **Monitor household pressure**. Optionally select a flow rate sensor on the same supply. Clear both fields to turn off monitoring.
+2. Set a threshold and duration for your property. The defaults are below **0.5 bar for 2 minutes**. Home Assistant checks on sensor changes and every minute, so the alert can arrive up to a minute after the duration has elapsed.
+3. Check **Household water supply** on the device or **My water** on the card. To receive a push, open the bell, choose your phone, tick **Sustained low household pressure** and save. The same event is available as a device trigger for visual automations in every province.
+
+The integration runs one shared monitor even when no dashboard is open. The card editor's pressure and flow fields alone display readings. The monitor uses the sensors selected in **Configure**. Its status is a shared Home Assistant sensor. The card and phone alerts require read access to the monitored entities.
+
+**Checking low pressure** is the waiting period. After it elapses, **Low pressure** means flow is still detected. **Possible interruption** means pressure is low and flow is zero or cannot be checked. Zero flow alone never triggers an alert. A low reading can also come from plumbing, a pump or a sensor fault. Check the property before drawing conclusions about municipal supply.
+
+One alert is sent per sustained drop. Pressure must recover to at least 0.1 bar above the threshold to rearm. Missing, invalid or older-than-30-minute pressure readings interrupt the waiting period. Supported pressure units are bar, mbar, Pa, hPa, kPa, MPa, psi and atm. Flow accepts L/min, L/s, L/h, m³/h, m³/s, gal/min and gpm. Choose sensors that report regularly.
+
+Cape Town alerts include the latest local incident context when available. Save the alert from a card with a tank sensor to include the tank level and, when possible, estimated days remaining. This saves the card's tank and consumption settings in your notification preferences on Home Assistant. Save again after changing those settings. The integration checks access before including readings in a message.
 
 ## Estimate your tank reserve
 

@@ -6,6 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from .const import DOMAIN, INTERVALS, NAME, PROVINCES
+from .household import SupplyMonitor, local_context
 from .model import Transitions, instant
 from .providers import Client, Down
 from .water import RESERVOIRS, observe, overdue_events, summary, supply
@@ -23,7 +24,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.3.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.4.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -46,12 +47,15 @@ class Runtime:
         self.revision = 0
         self.log = {}
         self.last_test = {}
+        self.monitor = SupplyMonitor(self.options) if self.options.get("supply_pressure") else None
 
     def get(self, src):
         c = self.feeds.get(src)
         return c.data if c and c.last_update_success else None
 
     def value(self, key):
+        if key == "household":
+            return self.monitor.status
         if key == "supply":
             return supply(self.get("unplanned"), self.get("planned"), datetime.now(UTC))
         if key in ("incidents_30d", "duration_30d"):
@@ -184,9 +188,31 @@ class Runtime:
         self.revision += 1
         async_dispatcher_send(self.hass, DOMAIN + "_updated")
 
+    def check_supply(self, now):
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        monitor = self.monitor
+        if not monitor:
+            return
+        previous = monitor.status
+        states = self.hass.states
+        event = monitor.sample(
+            states.get(self.options["supply_pressure"]),
+            states.get(self.options["supply_flow"]) if self.options.get("supply_flow") else None,
+            now,
+        )
+        if event:
+            if self.city:
+                event["context"] = local_context(self.get("unplanned"), now)
+            self.dispatch([("household", event)])
+        if previous != monitor.status:
+            self.revision += 1
+            async_dispatcher_send(self.hass, DOMAIN + "_updated")
+
     def tick(self, now):
         from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+        self.check_supply(now)
         # The existing minute clock runs independently of the planned-work feed.
         if rows := self.get("unplanned"):
             if events := overdue_events(self.log, rows, now):
@@ -199,7 +225,10 @@ class Runtime:
 
 async def async_setup_entry(hass, entry):
     from homeassistant.core import callback
-    from homeassistant.helpers.event import async_track_time_interval
+    from homeassistant.helpers.event import (
+        async_track_state_change_event,
+        async_track_time_interval,
+    )
     from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
     runtime = entry.runtime_data = Runtime(hass, entry)
@@ -240,7 +269,18 @@ async def async_setup_entry(hass, entry):
         )
         entry.async_on_unload(coord.async_add_listener(partial(on_change, src)))
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
-    if runtime.city:
+    if runtime.monitor:
+
+        @callback
+        def household_changed(event):
+            runtime.check_supply(datetime.now(UTC))
+
+        monitored = [
+            runtime.options[k] for k in ("supply_pressure", "supply_flow") if runtime.options.get(k)
+        ]
+        entry.async_on_unload(async_track_state_change_event(hass, monitored, household_changed))
+        runtime.check_supply(datetime.now(UTC))
+    if runtime.city or runtime.monitor:
         entry.async_on_unload(async_track_time_interval(hass, minute, timedelta(minutes=1)))
     for src, c in runtime.feeds.items():
         entry.async_create_background_task(hass, c.async_refresh(), f"Water Watch {src}")

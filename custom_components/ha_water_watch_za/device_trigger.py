@@ -27,7 +27,7 @@ async def async_get_triggers(hass, device_id):
     return [
         dict(platform="device", domain=DOMAIN, device_id=device_id, type=k)
         for k in TRIGGERS
-        if city or k == "low"
+        if (entries and entries[0].runtime_data.monitor if k == "household" else city or k == "low")
     ]
 
 

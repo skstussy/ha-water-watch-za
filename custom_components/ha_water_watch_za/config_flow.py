@@ -26,7 +26,7 @@ async def boundaries(hass):
 
 
 def names():
-    return json.loads(Path(__file__).with_name("suburbs.json").read_text(encoding="utf8"))
+    return list(json.loads((Path(__file__).parent / "www/suburbs.json").read_text(encoding="utf8")))
 
 
 def number(minimum, maximum, step):
@@ -67,6 +67,8 @@ class Setup:
         if user_input is not None:
             if city and not user_input.get("suburbs") and not user_input.get("radius"):
                 errors["suburbs"] = "choose_area"
+            elif user_input.get("supply_flow") and not user_input.get("supply_pressure"):
+                errors["supply_pressure"] = "need_pressure"
             else:
                 settings = {"region": self.region, **user_input}
                 if isinstance(self, config_entries.OptionsFlow):
@@ -89,6 +91,10 @@ class Setup:
             fields[field("marker", False)] = bool
             fields[field("rainfall", False)] = bool
         fields[field("threshold", 50)] = number(1, 100, 1)
+        for key in ("supply_pressure", "supply_flow"):
+            fields[vol.Optional(key)] = s.EntitySelector(s.EntitySelectorConfig(domain="sensor"))
+        fields[field("low_bar", 0.5)] = number(0.1, 10, 0.1)
+        fields[field("low_minutes", 2)] = number(1, 30, 1)
         for src, (default, low, high, step) in INTERVALS.items():
             if city or src == "province":
                 fields[field(src, default)] = number(low, high, step)
@@ -103,7 +109,9 @@ class Setup:
         )
         return self.async_show_form(
             step_id="settings",
-            data_schema=vol.Schema(fields),
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields), user_input or self.old
+            ),
             errors=errors,
             description_placeholders={"region": REGIONS[self.region], "advice": advice},
         )

@@ -20,6 +20,10 @@ settings = {
         "rainfall": "Seven-day dam rainfall outlook",
         "marker": "Show approximate home on the map",
         "threshold": "Low storage alert below (%)",
+        "supply_pressure": "Monitor household pressure (optional)",
+        "supply_flow": "Household flow rate (optional)",
+        "low_bar": "Low pressure below (bar)",
+        "low_minutes": "Minutes of sustained low pressure",
         "planned": "Planned work refresh (minutes)",
         "unplanned": "Unplanned incident refresh (seconds)",
         "storage": "Cape Town dam refresh (minutes)",
@@ -32,9 +36,15 @@ settings = {
         "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
         "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
         "threshold": "Triggers when the selected region crosses below the threshold.",
+        "supply_pressure": "Select a mains pressure sensor for background monitoring and optional phone alerts. The household status is a shared sensor. Clear this and flow to disable.",
+        "supply_flow": "Flow helps distinguish low pressure during use from a possible interruption. Requires a pressure sensor.",
+        "low_bar": "Adjust for your supply. Monitoring rearms 0.1 bar above this threshold.",
     },
 }
-errors = {"choose_area": "Select at least one suburb or enter a non-zero radius."}
+errors = {
+    "choose_area": "Select at least one suburb or enter a non-zero radius.",
+    "need_pressure": "Select a pressure sensor or remove the flow sensor.",
+}
 labels = {
     "title": "Water Watch ZA",
     "config": {
@@ -48,4 +58,6 @@ labels = {
     "device_automation": {"trigger_type": TRIGGERS},
 }
 for f in ("strings.json", "translations/en.json"):
-    (base / f).write_text(json.dumps(labels, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
+    (base / f).write_text(
+        json.dumps(labels, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n"
+    )

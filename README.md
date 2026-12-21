@@ -22,7 +22,15 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots use simulated data. Open the [offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.3.0/water-watch-za-preview.html) in a browser to try the controls without connecting to Home Assistant.*
+*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.4.0/water-watch-za-preview.html) and open it in a browser to try the layouts, map and simulated pressure alerts.*
+
+## New in 0.4.0
+
+- **Home Assistant theme** follows your dashboard colours by default. Choose **Midnight** in the card editor for the original dark blue look.
+- **Smart overview** brings active local incidents and low household pressure above dam levels. Turn off prioritisation for a fixed layout.
+- **Full-screen map** puts notices alongside the map on desktop. Search 778 Cape Town suburbs offline, choose **Near me** to centre on watched areas or reset to the opening view.
+- **Layout and visibility** lets each card show, hide and reorder tabs, overview sections and statistics.
+- **Household supply** adds an optional pressure monitor, flow context, a device trigger and Companion App alerts. [Configure monitoring](docs/MANUAL.md#monitor-household-supply) to use it with the dashboard closed.
 
 ## New in 0.3.0
 

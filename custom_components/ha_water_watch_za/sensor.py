@@ -16,7 +16,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
         WaterSensor(runtime, k)
         for k in SENSORS
-        if runtime.city or k in ("overview", "health", "province")
+        if (
+            runtime.monitor
+            if k == "household"
+            else runtime.city or k in ("overview", "health", "province")
+        )
     )
 
 

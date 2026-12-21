@@ -16,6 +16,8 @@ WEB = ROOT / "custom_components/ha_water_watch_za/www"
 def render():
     js = (WEB / "water-watch.js").read_text(encoding="utf8")
     css = (WEB / "water.css").read_text(encoding="utf8")
+    points = (WEB / "suburbs.json").read_text(encoding="utf8")
+    js = js.replace("let suburbRequest;", f"let suburbRequest = Promise.resolve({points});")
     for asset, mime in (
         ("icon.png", "png"),
         ("cape.webp", "webp"),
@@ -32,11 +34,32 @@ def render():
         css = css.replace(asset, uri)
     return (
         """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Water Watch ZA · Offline preview</title>
-<style>body{background:#06101b;color:#9fb7cf;margin:0 auto;max-width:690px;font:13px system-ui}water-watch-za{display:block}aside{text-align:center;padding:14px}</style>
+<style>
+body{background:#f5f5f5;color:#212121;margin:0 auto;max-width:690px;font:13px system-ui;
+  --card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#666;--primary-color:#03a9f4}
+body.dark{color-scheme:dark;background:#111;color:#eee;--card-background-color:#1c1c1c;
+  --primary-text-color:#eee;--secondary-text-color:#bbb}
+water-watch-za{display:block}aside{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:14px}
+water-watch-za-editor{display:block;margin:0 10px}water-watch-za-editor summary{cursor:pointer}
+select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
+</style>
+<aside><label>Preview theme <select id="theme">
+<option value="light">Home Assistant · Light</option>
+<option value="dark">Home Assistant · Dark</option>
+<option value="midnight">Midnight</option>
+</select></label>
+<label>Supply <select id="supply">
+<option value="normal">Normal pressure</option>
+<option value="low">Possible interruption</option>
+<option value="clear">No incidents</option>
+</select></label>
+<label><input type="checkbox" id="priority" checked> Smart overview</label></aside>
+<water-watch-za-editor></water-watch-za-editor>
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.3.0">', "<style>" + css + "</style>"
+            '<link rel="stylesheet" href="${root}water.css?v=0.4.0">',
+            "<style>" + css + "</style>",
         )
         + """
 </script><script>
@@ -53,10 +76,33 @@ feeds.province={...feeds.province,dams:storage.dams.map(d=>({...d,point:sites[d.
 const mock={sites,region:"CPT",outages:{count:1,minutes:117,items:[{id:1001,area:"Kenridge",title:"Supply interruption",active:true,first:Date.now()/1000-7200,last:Date.now()/1000}]},usage:{"service-alerts.cct-datascience.xyz":116,"www.waterdashboard.co.za":4,"www.dws.gov.za":1},city:true,provinceName:"Western Cape",suburbs:["KENRIDGE","DURBANVILLE"],radius:3,home:[18.61,-33.88],threshold:50,feeds,health:Object.fromEntries(Object.keys(feeds).map(k=>[k,{ok:true,minutes:({planned:60,unplanned:3.5,storage:360,restriction:720})[k]||1440,last:ts(0)}])),phones:{demo:"Demo phone"},events:[],following:[],labels:"""
         + json.dumps(ALERTS)
         + """};
+mock.monitor={status:"Pressure normal",limit:0.5,minutes:2,pressure:"sensor.pressure",flow:"sensor.flow"};
 window.mock=mock;
 window.card=card;
+document.querySelector("#supply").onchange=e=>{
+    const low=e.target.value==="low";
+    mock.monitor.status=low?"Possible interruption":"Pressure normal";
+    mock.feeds.unplanned.forEach(r=>r.closed=e.target.value==="clear");
+    card.h.states["sensor.pressure"].state=low?"0.3":"2.6";
+    card.h.states["sensor.flow"].state=low?"0":"1.7";
+    card.paint();
+};
+const themePicker=document.querySelector("#theme");
+themePicker.onchange=()=>{
+    document.body.classList.toggle("dark",themePicker.value!=="light");
+    card.setConfig({...card.c,theme:themePicker.value==="midnight"?"midnight":"ha",tab:card.tab});
+};
 card.setConfig({type:"custom:water-watch-za",capacity:5000,average:"sensor.average",tank:"sensor.tank",leak:"binary_sensor.leak",pressure:"sensor.pressure",usage:"sensor.usage",flow:"sensor.flow"});
 card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="save")Object.assign(mock,{phone:m.phone,events:m.events,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{phone:null,events:[],following:[]});return mock}};
+const layoutEditor=document.querySelector("water-watch-za-editor");
+layoutEditor.hass=card.h;
+layoutEditor.setConfig(card.c);
+layoutEditor.addEventListener("config-changed",e=>card.setConfig({...card.c,...e.detail.config,tab:card.tab}));
+document.querySelector("#priority").onchange=e=>{
+  card.setConfig({...card.c,smart:e.target.checked,tab:card.tab});
+  layoutEditor.setConfig(card.c);
+};
+themePicker.addEventListener("change",()=>layoutEditor.setConfig(card.c));
 </script></html>"""
     )
 
@@ -66,7 +112,7 @@ if __name__ == "__main__":
 
     pagefile = ROOT / "dist/water-watch-za.html"
     pagefile.parent.mkdir(exist_ok=True)
-    pagefile.write_text(render(), encoding="utf8")
+    pagefile.write_text(render(), encoding="utf8", newline="\n")
     (ROOT / "docs").mkdir(exist_ok=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -74,6 +120,7 @@ if __name__ == "__main__":
         page.on("pageerror", lambda e: print(str(e)))
         page.goto(pagefile.as_uri())
         page.set_default_timeout(3000)
+        page.locator("#theme").select_option("midnight")
         for name in ("dashboard", "map", "dams", "home", "mobile", "compact"):
             if name == "compact":
                 page.evaluate("card.setConfig({...card.c,compact:true})")

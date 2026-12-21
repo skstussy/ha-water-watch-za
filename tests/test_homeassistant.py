@@ -17,7 +17,8 @@ from custom_components.ha_water_watch_za.const import DOMAIN
 
 @pytest.mark.usefixtures("enable_custom_integrations")
 @pytest.mark.parametrize("region", ["G", "CPT"])
-async def test_setup(hass, hass_ws_client, hass_admin_user, region):
+@pytest.mark.parametrize("monitor", [False, True])
+async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
     sample = {"date": "2026-12-14", "percent": 61, "dams": []}
 
     async def read(self, source, options, point):
@@ -48,6 +49,16 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
         form = await entries.flow.async_configure(result["flow_id"], {"region": region})
         assert form["step_id"] == "settings"
         opts = {"threshold": 50, "province": 1440}
+        if monitor:
+            opts.update(
+                supply_pressure="sensor.pressure",
+                supply_flow="sensor.flow",
+                low_bar=0.5,
+                low_minutes=2,
+            )
+            hass.states.async_set("sensor.pressure", "3.2", {"unit_of_measurement": "bar"})
+            hass.states.async_set("sensor.flow", "0", {"unit_of_measurement": "L/min"})
+            hass.states.async_set("sensor.level", "78", {"unit_of_measurement": "%"})
         if region == "CPT":
             opts.update(
                 suburbs=["KENRIDGE"],
@@ -67,7 +78,8 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
             assert entry.runtime_data.feeds["planned"].update_interval.total_seconds() == 3600
         (dev,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
         offered = await device_trigger.async_get_triggers(hass, dev.id)
-        assert len(offered) == (10 if region == "CPT" else 1)
+        assert len(offered) == (10 if region == "CPT" else 1) + int(monitor)
+        assert any(t["type"] == "household" for t in offered) == monitor
         client = await hass_ws_client(hass)
         command = {"type": DOMAIN + "/dashboard"}
         await client.send_json({**command, "id": 1})
@@ -75,6 +87,8 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
         assert response["success"], response
         assert response["result"]["feeds"]["province"]["percent"] == 61
         assert response["result"]["city"] == (region == "CPT")
+        assert bool(response["result"]["monitor"]) == monitor
+        assert ("household" in response["result"]["labels"]) == monitor
         await client.send_json(
             {**command, "id": 2, "action": "save", "phone": phone.entry_id, "events": ["low"]}
         )
@@ -161,6 +175,40 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region):
             incidents.async_set_updated_data([dict(second, status="Closed", closed=True)])
             await hass.async_block_till_done(wait_background_tasks=True)
             assert len(received) == 5
+        if monitor:
+            rt = entry.runtime_data
+            assert rt.value("household") == "Pressure normal"
+            await client.send_json(
+                {
+                    **command,
+                    "id": 8,
+                    "action": "save",
+                    "phone": phone.entry_id,
+                    "events": ["household"],
+                    "reserve": {"tank": "sensor.level", "capacity": 5000, "typical": 420},
+                }
+            )
+            result = await client.receive_json()
+            assert result["success"], result
+            before = len(received)
+            hass.states.async_set("sensor.pressure", "40", {"unit_of_measurement": "kPa"})
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert rt.value("household") == "Checking low pressure"
+            now = datetime.now(UTC)
+            rt.tick(now + timedelta(minutes=1))
+            assert len(received) == before
+            rt.tick(now + timedelta(minutes=2))
+            rt.tick(now + timedelta(minutes=3))
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert rt.value("household") == "Possible interruption"
+            assert len(received) == before + 1
+            alert = received[-1]["message"]
+            assert "3.20" in alert and "0.4 bar" in alert
+            assert "78%" in alert and "9.3 days" in alert
+            assert ("local incident" in alert.lower()) == (region == "CPT")
+            hass.states.async_set("sensor.pressure", "2.3", {"unit_of_measurement": "bar"})
+            await hass.async_block_till_done()
+            assert rt.value("household") == "Pressure normal"
         options = await entries.options.async_init(entry.entry_id)
         assert options["type"] == FlowResultType.FORM
         assert await entries.async_unload(entry.entry_id)

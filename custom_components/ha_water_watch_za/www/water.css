@@ -238,7 +238,7 @@ main {
 .dams {
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
   margin: 12px 0;
 }
 .stats button,
@@ -1291,5 +1291,318 @@ header img {
   }
   .map .late-label text {
     font-size: 15px;
+  }
+}
+
+/* Follow the dashboard live. Midnight keeps the original palette above. */
+ha-card[data-theme="ha"] {
+  color-scheme: inherit;
+  --ink: var(--primary-text-color, CanvasText);
+  --faint: var(
+    --secondary-text-color,
+    color-mix(in srgb, var(--ink) 75%, transparent)
+  );
+  --mute: var(--faint);
+  --bg: var(--card-background-color, Canvas);
+  --edge: var(--divider-color, color-mix(in srgb, var(--ink) 15%, transparent));
+  --plate: color-mix(in srgb, var(--ink) 4%, transparent);
+  --tint: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 9%, transparent);
+  /* Mix bright theme colours with the text colour for small labels. */
+  --aqua: color-mix(in srgb, var(--primary-color, #03a9f4) 58%, var(--ink));
+  --planned: color-mix(in srgb, var(--info-color, #2196f3) 62%, var(--ink));
+  --incident: color-mix(in srgb, var(--warning-color, #ff9800) 54%, var(--ink));
+  --urgent: color-mix(in srgb, var(--error-color, #db4437) 70%, var(--ink));
+  background: var(--ha-card-background, var(--bg));
+  border: var(--ha-card-border-width, 1px) solid
+    var(--ha-card-border-color, var(--edge));
+  border-radius: var(--ha-card-border-radius, 12px);
+  box-shadow: var(--ha-card-box-shadow, none);
+  font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
+
+  header {
+    background: linear-gradient(105deg, var(--tint), transparent);
+  }
+  nav,
+  .pill,
+  .bell,
+  .actions button,
+  .legend,
+  .stationlist button,
+  .stats button,
+  .reservoir,
+  .weeklyChange,
+  .meter {
+    background: var(--plate);
+  }
+  em,
+  nav [aria-pressed="true"],
+  .reserve,
+  .weeklyChange.up,
+  .chips .pill[aria-pressed="true"] {
+    background: var(--tint);
+  }
+  nav [aria-pressed="true"] {
+    border-color: var(--primary-color, var(--aqua));
+  }
+  .chips .pill[aria-pressed="true"],
+  .reservoir:has(details[open]),
+  .stats button:hover {
+    border-color: var(--aqua);
+  }
+  .chips .pill:not([aria-pressed="true"]),
+  .bars b,
+  .source-note summary:hover {
+    color: var(--ink);
+  }
+  .reserve .eyebrow,
+  .weekly a {
+    color: var(--aqua);
+  }
+  button:hover,
+  button:focus-visible,
+  .stationlist button:hover,
+  .stats button:hover,
+  .layers button:hover {
+    background: var(--hover);
+  }
+  dialog {
+    background: var(--bg);
+    border-color: var(--edge);
+  }
+  .actions .save {
+    background: var(--aqua);
+    color: var(--bg);
+  }
+  .amber {
+    --tone: var(--incident);
+  }
+  .blue {
+    --tone: var(--planned);
+  }
+  .warning,
+  .weeklyChange.down {
+    color: var(--incident);
+  }
+  .weeklyChange.down,
+  .filter,
+  .late-time {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+  }
+  .filter[aria-pressed="true"] i {
+    color: var(--bg);
+  }
+  .filter[aria-pressed="false"] {
+    background: transparent;
+    color: var(--faint);
+    border-color: var(--edge);
+  }
+  .supply {
+    --state: color-mix(in srgb, var(--success-color, #43a047) 60%, var(--ink));
+    background: color-mix(in srgb, var(--state) 7%, transparent);
+    border-color: color-mix(in srgb, var(--state) 32%, transparent);
+  }
+  .supply.gray {
+    --state: var(--faint);
+  }
+  .supply.amber {
+    --state: var(--incident);
+  }
+  .supply.red,
+  .tracker.red {
+    --state: var(--urgent);
+  }
+  .item.overdue {
+    --tone: var(--urgent);
+    background: color-mix(in srgb, var(--tone) 6%, transparent);
+    border-color: color-mix(in srgb, var(--tone) 35%, transparent);
+    box-shadow: inset 3px 0 var(--tone);
+  }
+  .overdue .row small,
+  .late-key,
+  .map-note small + small {
+    color: var(--faint);
+  }
+  .late-time,
+  .late-key b,
+  .late-key svg,
+  .error {
+    color: var(--urgent);
+  }
+  .chart stop {
+    stop-color: var(--aqua);
+  }
+  .chart path[stroke] {
+    stroke: var(--edge);
+  }
+  .chart polyline {
+    stroke: var(--aqua);
+  }
+  .chart circle {
+    fill: var(--ink);
+  }
+  .tank {
+    border-color: var(--mute);
+    background: repeating-linear-gradient(
+      0deg,
+      transparent 0 11px,
+      var(--edge) 12px
+    );
+  }
+  .tank i,
+  .meter i,
+  .bars i {
+    background: linear-gradient(var(--primary-color, #03a9f4), var(--aqua));
+  }
+  /* Keep light lettering over the dark illustration and terrain tiles. */
+  .hero {
+    color: #f2f9ff;
+    --aqua: #62ecd6;
+  }
+  .zoom button {
+    background: #061729e6;
+    color: #62ecd6;
+  }
+}
+
+nav[hidden],
+.matches:empty {
+  display: none;
+}
+button:disabled {
+  cursor: default;
+}
+main > .supply:first-child,
+.map-heading:first-child {
+  margin-top: 0;
+}
+main > .hero + .heading,
+main > .hero + .province,
+main > .hero + .hero {
+  margin-top: 12px;
+}
+.map-heading {
+  gap: 6px;
+}
+.map-heading strong {
+  flex: 1;
+}
+.map-heading > button:not(.pill) {
+  border: 1px solid var(--edge);
+  color: var(--aqua);
+  padding: 7px;
+}
+.map-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--faint);
+  padding: 0 10px;
+  margin-bottom: 10px;
+  position: relative;
+}
+.map-search:focus-within {
+  border-color: var(--aqua);
+}
+.map-search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  cursor: text;
+}
+.map-search input::placeholder {
+  color: var(--faint);
+}
+.map-search .link {
+  max-width: 55%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.matches {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  z-index: 2;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 10px 22px #00111d33;
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--bg);
+}
+.matches button {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 13px;
+  padding: 11px;
+}
+.map-full[open] {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 32%);
+  align-items: start;
+  gap: 20px;
+  inset: 0;
+  margin: 0;
+  background: var(--bg);
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: max(16px, env(safe-area-inset-top)) 18px
+    max(16px, env(safe-area-inset-bottom));
+  border: none;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+.map-full .map-heading {
+  position: sticky;
+  top: -1px;
+  z-index: 3;
+  background: var(--bg);
+  padding-block: 4px;
+}
+.map-full .map-details {
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  container-type: inline-size;
+}
+.map-full .map {
+  max-width: min(100%, max(420px, calc((100dvh - 290px) * 4 / 3)));
+}
+.map-full .map-stage {
+  container-type: inline-size;
+  min-width: 0;
+}
+.map-details:empty {
+  display: none;
+}
+@media (max-width: 880px) {
+  .map-full[open] {
+    display: block;
+    padding-inline: 10px;
+  }
+  .map-full .map-details {
+    max-height: none;
+    overflow: visible;
+  }
+}
+@container (max-width: 390px) {
+  .map-heading strong {
+    font-size: 14px;
+  }
+  .map-heading {
+    gap: 4px;
+  }
+  .map-heading .pill {
+    padding: 7px;
   }
 }
