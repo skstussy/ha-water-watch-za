@@ -156,7 +156,7 @@ function chart(data) {
 }
 let suburbRequest;
 function loadSuburbs() {
-  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.4.0").then((r) =>
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.4.1").then((r) =>
     r.json(),
   ));
 }
@@ -353,7 +353,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.4.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.4.1"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     // Keep the input focused until a suggestion's click has been handled.
     this.el.addEventListener("pointerdown", (e) => {

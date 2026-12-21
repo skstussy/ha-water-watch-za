@@ -1,6 +1,10 @@
 {
   "domain": "ha_water_watch_za",
   "name": "Water Watch ZA",
+  "categories": [
+    "water",
+    "local_services"
+  ],
   "codeowners": [
     "@skstussy"
   ],
@@ -15,5 +19,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/skstussy/ha-water-watch-za/issues",
   "requirements": [],
-  "version": "0.4.0"
+  "version": "0.4.1"
 }

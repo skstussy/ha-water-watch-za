@@ -58,7 +58,7 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.4.0">',
+            '<link rel="stylesheet" href="${root}water.css?v=0.4.1">',
             "<style>" + css + "</style>",
         )
         + """

@@ -22,7 +22,11 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.4.0/water-watch-za-preview.html) and open it in a browser to try the layouts, map and simulated pressure alerts.*
+*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.4.1/water-watch-za-preview.html) and open it in a browser to try the layouts, map and simulated pressure alerts.*
+
+## New in 0.4.1
+
+Water Watch ZA now declares its existing UI-only setup and lists **Water** and **Local services** as integration categories. Your dashboard settings and alerts stay the same.
 
 ## New in 0.4.0
 

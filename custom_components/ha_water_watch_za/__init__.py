@@ -14,6 +14,16 @@ from .water import RESERVOIRS, observe, overdue_events, summary, supply
 _LOGGER = logging.getLogger(__name__)
 
 
+def _validate_config(config: dict) -> dict:
+    """Keep the offline preview importable without Home Assistant installed."""
+    from homeassistant.helpers import config_validation as cv
+
+    return cv.config_entry_only_config_schema(DOMAIN)(config)
+
+
+CONFIG_SCHEMA = _validate_config
+
+
 async def async_setup(hass, config):
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
@@ -24,7 +34,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.4.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.4.1")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
