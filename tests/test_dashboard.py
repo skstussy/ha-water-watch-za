@@ -173,3 +173,46 @@ def test_map_controls(page):
     assert search.count() == 0
     page.get_by_role("button", name="Exit full screen").click()
     assert not dialog.is_visible()
+
+
+def test_water_management(page):
+    page.locator('nav [data-a="tab:home"]').click()
+    for theme in ["light", "dark", "midnight"]:
+        page.select_option("#theme", theme)
+        for area in ["costs", "tanks", "history"]:
+            page.locator(f'[data-a="water:{area}"]').click()
+            assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.locator('[data-a="water:tanks"]').click()
+    assert page.locator(".tank-info").count() == 3
+    assert "71.8%" in page.locator(".storage-total").inner_text()
+    assert "Reserve looks sufficient" in page.locator(".readiness").inner_text()
+    page.locator(".tank-info").first.click()
+    assert page.locator(".tank-log svg").is_visible()
+    page.select_option("#tanks", "low")
+    assert "Refill" in page.locator(".readiness").inner_text()
+    page.select_option("#tanks", "offline")
+    assert "unavailable" in page.locator(".storage-total").inner_text()
+    assert "sufficient" not in page.locator(".readiness").inner_text()
+    page.locator('[data-a="feeds"]').click()
+    assert "Unavailable" in page.locator(".sensor-checks").inner_text()
+    page.locator("[data-a=close]").click()
+    page.locator('[data-a="water:costs"]').click()
+    assert "Projected total" in page.locator(".costs").first.inner_text()
+    page.evaluate("mock.billing.complete=false;mock.billing.projected=null;card.paint()")
+    assert "Partial cycle" in page.locator(".costs").first.inner_text()
+    page.evaluate("mock.reserves=null;mock.plans=[];card.paint()")
+    page.locator('[data-a="water:tanks"]').click()
+    assert "9.3 days" in page.locator(".reserve").inner_text()
+
+
+def test_event_export(page):
+    page.locator('nav [data-a="tab:home"]').click()
+    page.locator('[data-a="water:history"]').click()
+    for days, count in [(7, 2), (90, 4), (30, 3)]:
+        page.locator(f'[data-a="window:{days}"]').click()
+        assert page.locator(".log-event").count() == count
+    with page.expect_download() as download:
+        page.locator('[data-a="csv"]').click()
+    rows = download.value.path().read_text(encoding="utf8").splitlines()
+    assert len(rows) == 4 and "1001" in rows[2] and "179" in rows[1]
+    assert "Start UTC" in rows[0]

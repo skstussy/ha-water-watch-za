@@ -18,6 +18,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if runtime.city
         else {"overview", "health", "province", "storage_trend"}
     )
+    keys.difference_update({"combined_storage", "cycle_cost"})
+    if runtime.reserves:
+        keys.add("combined_storage")
+    if runtime.meter and runtime.options.get("tiers"):
+        keys.add("cycle_cost")
     if runtime.monitor:
         keys.add("household")
     if runtime.meter:
@@ -42,7 +47,10 @@ class WaterSensor(SensorEntity):
             model="Water monitor",
             entry_type=DeviceEntryType.SERVICE,
         )
-        if key == "daily_consumption":
+        if key == "cycle_cost":
+            self._attr_native_unit_of_measurement = "ZAR"
+            self._attr_device_class = SensorDeviceClass.MONETARY
+        if key in ("daily_consumption", "combined_storage"):
             self._attr_native_unit_of_measurement = "L"
         if key == "storage_trend":
             self._attr_native_unit_of_measurement = "pp/week"

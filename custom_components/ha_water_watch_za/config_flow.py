@@ -1,6 +1,7 @@
 """One shared installation with a searchable area picker."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from homeassistant import config_entries
@@ -15,6 +16,7 @@ except ImportError:
 
 from .const import DOMAIN, GIS, INTERVALS, REGIONS
 from .model import suburbs_at
+from .planning import diagnostics
 from .providers import Client, Down
 
 
@@ -38,12 +40,21 @@ def number(minimum, maximum, step):
 class Setup:
     async def region_form(self, step, user_input):
         if user_input is None:
-            return self.async_show_form(
-                step_id=step,
-                data_schema=vol.Schema(
-                    {vol.Required("region", default=self.old.get("region", "CPT")): vol.In(REGIONS)}
-                ),
-            )
+            fields = {
+                vol.Required("region", default=self.old.get("region", "CPT")): vol.In(REGIONS)
+            }
+            if step == "init":
+                choices = {
+                    "all": "Location and all settings",
+                    "consumption": "Consumption and billing",
+                    "supply": "Supply monitoring",
+                    "sources": "Data sources",
+                    "review": "Diagnostics",
+                }
+                if self.old.get("tanks"):
+                    choices["reserve"] = "Reserve and alert thresholds"
+                fields[vol.Required("section", default="all")] = vol.In(choices)
+            return self.async_show_form(step_id=step, data_schema=vol.Schema(fields))
         self.region = user_input["region"]
         self.choices = []
         self.detected = []
@@ -59,75 +70,282 @@ class Setup:
                     self.detected = [v for v in found if v in self.choices]
                 except (Down, KeyError, ValueError, TypeError, IndexError):
                     pass
+        part = user_input.get("section", "all")
+        if part != "all" and self.region == self.old.get("region"):
+            self.draft = dict(self.old)
+            if part == "supply":
+                for key in ("supply_pressure", "supply_flow", "irrigation"):
+                    self.draft.pop(key, None)
+            if part == "consumption":
+                for key in ("tiers", "billing_day", "fixed_charge", "sewer_rate", "budget"):
+                    self.draft.pop(key, None)
+            self.steps = [part] + ([] if part == "review" else ["review"])
+            return await self.advance()
+        self.draft = {"region": self.region}
         return await self.async_step_settings()
+
+    def form(self, step, fields, values=None, errors=None, **params):
+        return self.async_show_form(
+            step_id=step,
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), values or self.old),
+            errors=errors or {},
+            description_placeholders=params,
+        )
+
+    def field(self, key, default):
+        return vol.Required(key, default=self.old.get(key, default))
 
     async def async_step_settings(self, user_input=None):
         city = self.region == "CPT"
-        errors = {}
-        if user_input is not None:
-            if city and not user_input.get("suburbs") and not user_input.get("radius"):
-                errors["suburbs"] = "choose_area"
-            elif user_input.get("leak_watch") and not user_input.get("supply_flow"):
-                errors["supply_flow"] = "need_flow"
-            elif user_input.get("leak_watch") and user_input.get(
-                "spike_rate", 25
-            ) <= user_input.get("leak_rate", 0.5):
-                errors["spike_rate"] = "spike_limit"
-            else:
-                settings = {"region": self.region, **user_input}
-                if isinstance(self, config_entries.OptionsFlow):
-                    return self.async_create_entry(title="", data=settings)
-                return self.async_create_entry(title="Water Watch ZA", data=settings)
-
-        def field(key, default):
-            return vol.Required(
-                key, default=(user_input or {}).get(key, self.old.get(key, default))
-            )
-
         fields = {}
         if city:
-            fields[field("suburbs", self.detected)] = s.SelectSelector(
+            fields[self.field("suburbs", self.detected)] = s.SelectSelector(
                 s.SelectSelectorConfig(
                     options=self.choices, multiple=True, mode=s.SelectSelectorMode.DROPDOWN
                 )
             )
-            fields[field("radius", 0)] = number(0, 50, 1)
-            fields[field("marker", False)] = bool
-            fields[field("rainfall", False)] = bool
-        fields[field("threshold", 50)] = number(1, 100, 1)
-        for key in ("supply_pressure", "supply_flow", "usage_meter"):
-            fields[vol.Optional(key)] = s.EntitySelector(s.EntitySelectorConfig(domain="sensor"))
-        fields[field("low_bar", 0.5)] = number(0.1, 10, 0.1)
-        fields[field("low_minutes", 2)] = number(1, 30, 1)
-        fields[field("meter_total", False)] = bool
-        fields[field("daily_target", 0)] = number(0, 1000000, 1)
-        fields[field("leak_watch", False)] = bool
-        fields[field("leak_rate", 0.5)] = number(0.1, 1000, 0.1)
-        fields[field("leak_minutes", 60)] = number(2, 1440, 1)
-        fields[field("night_minutes", 20)] = number(2, 300, 1)
-        fields[field("spike_rate", 25)] = number(0.5, 5000, 0.1)
-        fields[vol.Optional("irrigation")] = s.EntitySelector(
-            s.EntitySelectorConfig(domain=["switch", "binary_sensor", "input_boolean", "valve"])
+            fields[self.field("radius", 0)] = number(0, 50, 1)
+            fields[self.field("marker", False)] = bool
+            fields[self.field("rainfall", False)] = bool
+        fields[self.field("threshold", 50)] = number(1, 100, 1)
+        fields[vol.Required("tank_count", default=len(self.old.get("tanks", [])))] = number(
+            0, 12, 1
         )
-        for src, (default, low, high, step) in INTERVALS.items():
-            if city or src == "province":
-                fields[field(src, default)] = number(low, high, step)
-        advice = (
-            (
-                "Home match: " + ", ".join(self.detected)
-                if self.detected
-                else "Select your suburbs or a home radius."
+        fields[vol.Required("consumption", default=bool(self.old.get("usage_meter")))] = bool
+        fields[
+            vol.Required(
+                "supply",
+                default=bool(self.old.get("supply_pressure") or self.old.get("supply_flow")),
             )
-            if city
-            else "Weekly provincial dam storage and household sensors. City alerts and restrictions are available only for Cape Town."
+        ] = bool
+        fields[vol.Required("custom_refresh", default=False)] = bool
+        errors = {}
+        if user_input is not None:
+            if not float(user_input["tank_count"]).is_integer():
+                errors["tank_count"] = "whole_number"
+            elif city and not user_input.get("suburbs") and not user_input.get("radius"):
+                errors["suburbs"] = "choose_area"
+            else:
+                for key in ("suburbs", "radius", "marker", "rainfall", "threshold"):
+                    if key in user_input:
+                        self.draft[key] = user_input[key]
+                self.count = int(user_input["tank_count"])
+                self.draft["tanks"] = []
+                self.steps = ["reserve"] + ["tank"] * self.count if self.count else []
+                if user_input["consumption"]:
+                    self.steps.append("consumption")
+                if user_input["supply"]:
+                    self.steps.append("supply")
+                if user_input["custom_refresh"]:
+                    self.steps.append("sources")
+                else:
+                    for k in INTERVALS:
+                        if k in self.old and (city or k == "province"):
+                            self.draft[k] = self.old[k]
+                self.steps.append("review")
+                return await self.advance()
+        advice = (
+            ("Home match · " + ", ".join(self.detected))
+            if self.detected
+            else (
+                "Watch suburbs or an area around home."
+                if city
+                else "Weekly provincial dam reports. Municipal notices are available in Cape Town."
+            )
         )
-        return self.async_show_form(
-            step_id="settings",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(fields), user_input or self.old
-            ),
-            errors=errors,
-            description_placeholders={"region": REGIONS[self.region], "advice": advice},
+        return self.form(
+            "settings", fields, user_input, errors, region=REGIONS[self.region], advice=advice
+        )
+
+    async def advance(self):
+        return await getattr(self, "async_step_" + self.steps.pop(0))()
+
+    async def async_step_reserve(self, user_input=None):
+        fields = {
+            self.field("tank_low", 25): number(1, 99, 1),
+            self.field("tank_critical", 10): number(0, 98, 1),
+            self.field("typical_use", 0): number(0, 1000000, 1),
+            self.field("emergency", 0): number(0, 10000000, 1),
+        }
+        errors = {}
+        if user_input is not None:
+            if user_input["tank_critical"] >= user_input["tank_low"]:
+                errors["tank_critical"] = "tank_limit"
+            else:
+                self.draft.update(user_input)
+                return await self.advance()
+        return self.form("reserve", fields, user_input, errors)
+
+    async def async_step_tank(self, user_input=None):
+        tanks = self.draft["tanks"]
+        i = len(tanks)
+        old = self.old.get("tanks", [])
+        prior = old[i] if i < len(old) else {}
+        fields = {
+            vol.Required("name", default=prior.get("name", f"Tank {i + 1}")): str,
+            vol.Required("entity"): s.EntitySelector(s.EntitySelectorConfig(domain="sensor")),
+            vol.Required("capacity", default=prior.get("capacity", 5000)): number(1, 10000000, 1),
+            vol.Required("included", default=prior.get("included", True)): bool,
+        }
+        errors = {}
+        if user_input is not None:
+            if any(t["entity"] == user_input["entity"] for t in tanks):
+                errors["entity"] = "duplicate"
+            elif not 1 <= len(user_input["name"].strip()) <= 60:
+                errors["name"] = "tank_name"
+            else:
+                tanks.append(user_input)
+                return await self.advance()
+        return self.form(
+            "tank", fields, user_input or prior, errors, index=str(i + 1), count=str(self.count)
+        )
+
+    async def async_step_consumption(self, user_input=None):
+        if user_input is not None:
+            self.draft.update(user_input)
+            if self.draft.pop("costs"):
+                self.steps.insert(0, "billing")
+            return await self.advance()
+        return self.form(
+            "consumption",
+            {
+                vol.Required("usage_meter"): s.EntitySelector(
+                    s.EntitySelectorConfig(domain="sensor")
+                ),
+                self.field("meter_total", False): bool,
+                self.field("daily_target", 0): number(0, 1000000, 1),
+                vol.Required("costs", default=bool(self.old.get("tiers"))): bool,
+            },
+        )
+
+    async def async_step_billing(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            errors = {
+                k: "whole_number"
+                for k in ("blocks", "billing_day")
+                if not float(user_input[k]).is_integer()
+            }
+        if user_input is not None and not errors:
+            self.draft.update(user_input)
+            self.blocks = int(self.draft.pop("blocks"))
+            self.draft["tiers"] = []
+            self.steps[:0] = ["tier"] * self.blocks
+            return await self.advance()
+        return self.form(
+            "billing",
+            {
+                self.field("billing_day", 1): number(1, 31, 1),
+                self.field("fixed_charge", 0): number(0, 1000000, 0.01),
+                self.field("sewer_rate", 0): number(0, 100000, 0.01),
+                self.field("budget", 0): number(0, 10000000, 0.01),
+                vol.Required("blocks", default=len(self.old.get("tiers", [])) or 1): number(
+                    1, 12, 1
+                ),
+            },
+            user_input,
+            errors,
+        )
+
+    async def async_step_tier(self, user_input=None):
+        tiers = self.draft["tiers"]
+        i = len(tiers)
+        old = self.old.get("tiers", [])
+        prior = old[i] if i < len(old) else {}
+        fields = {}
+        if i:
+            fields[vol.Required("start")] = number(0.001, 1000000, 0.001)
+        fields[vol.Required("rate")] = number(0, 100000, "any")
+        errors = {}
+        if user_input is not None:
+            if i and user_input["start"] <= tiers[-1]["start"]:
+                errors["start"] = "tier_order"
+            else:
+                tiers.append({"start": 0, **user_input})
+                return await self.advance()
+        return self.form(
+            "tier",
+            fields,
+            user_input or prior,
+            errors,
+            index=str(i + 1),
+            count=str(self.blocks),
+            note=f"Start above {tiers[-1]['start']:g} kL." if i else "This block starts at 0 kL.",
+        )
+
+    async def async_step_supply(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if user_input.get("leak_watch") and not user_input.get("supply_flow"):
+                errors["supply_flow"] = "need_flow"
+            elif (
+                user_input.get("leak_watch") and user_input["spike_rate"] <= user_input["leak_rate"]
+            ):
+                errors["spike_rate"] = "spike_limit"
+            else:
+                self.draft.update(user_input)
+                return await self.advance()
+        fields = {
+            vol.Optional(k): s.EntitySelector(s.EntitySelectorConfig(domain="sensor"))
+            for k in ("supply_pressure", "supply_flow")
+        }
+        fields.update(
+            {
+                self.field("low_bar", 0.5): number(0.1, 10, 0.1),
+                self.field("low_minutes", 2): number(1, 30, 1),
+                self.field("leak_watch", False): bool,
+                self.field("leak_rate", 0.5): number(0.1, 1000, 0.1),
+                self.field("leak_minutes", 60): number(2, 1440, 1),
+                self.field("night_minutes", 20): number(2, 300, 1),
+                self.field("spike_rate", 25): number(0.5, 5000, 0.1),
+                vol.Optional("irrigation"): s.EntitySelector(
+                    s.EntitySelectorConfig(
+                        domain=["switch", "binary_sensor", "input_boolean", "valve"]
+                    )
+                ),
+            }
+        )
+        return self.form("supply", fields, user_input, errors)
+
+    async def async_step_sources(self, user_input=None):
+        if user_input is not None:
+            self.draft.update(user_input)
+            return await self.advance()
+        return self.form(
+            "sources",
+            {
+                self.field(k, default): number(low, high, step)
+                for k, (default, low, high, step) in INTERVALS.items()
+                if self.region == "CPT" or k == "province"
+            },
+        )
+
+    async def async_step_review(self, user_input=None):
+        if user_input is not None:
+            action = user_input["action"]
+            if action == "save":
+                title = "" if isinstance(self, config_entries.OptionsFlow) else "Water Watch ZA"
+                return self.async_create_entry(title=title, data=self.draft)
+            if action == "edit":
+                self.old = self.draft
+                self.draft = {"region": self.region}
+                return await self.async_step_settings()
+        checks = diagnostics(self.draft, self.hass.states, datetime.now(UTC))
+        lines = [f"{c['name']} · {c['value']} · {c['error'] or 'OK'}" for c in checks]
+        status = "Review sensor warnings" if any(c["error"] for c in checks) else "Ready to save"
+        return self.form(
+            "review",
+            {
+                vol.Required("action", default="save"): vol.In(
+                    {
+                        "save": "Save settings",
+                        "refresh": "Refresh readings",
+                        "edit": "Edit settings",
+                    }
+                )
+            },
+            status=status,
+            readings="\n\n".join(lines) or "No household sensors selected.",
         )
 
 

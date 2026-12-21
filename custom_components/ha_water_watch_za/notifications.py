@@ -16,6 +16,7 @@ from .config_flow import vol
 from .const import ALERTS, DOMAIN, TRIGGERS
 from .household import reserve_text
 from .model import instant
+from .planning import diagnostics, prepare
 from .schedule import due, muted
 
 PREFS = DOMAIN + "_preferences"
@@ -59,9 +60,70 @@ def can_monitor(user, rt):
     return rt.monitor and can_read(user, rt, "supply_pressure", "supply_flow")
 
 
+def tanks_allowed(user, rt):
+    return bool(
+        rt.reserves
+        and all(user.permissions.check_entity(t["entity"], POLICY_READ) for t in rt.reserves.tanks)
+    )
+
+
+def reserve_for(user, rt, now):
+    if tanks_allowed(user, rt):
+        return rt.reserves.summary(rt.meter if can_read(user, rt, "usage_meter") else None, now)
+    return None
+
+
+def household_details(user, rt, now):
+    reserve = reserve_for(user, rt, now)
+    plans = []
+    if reserve:
+        for row in rt.get("planned") or []:
+            if not row["closed"] and row["local"] and (plan := prepare(reserve, row, now)):
+                plans.append(plan)
+        plans.sort(key=lambda item: instant(item["start"]))
+    return dict(
+        reserves=reserve,
+        plans=plans,
+        billing=rt.billing if can_read(user, rt, "usage_meter") else None,
+        timeline=rt.timeline.summary(now)
+        if rt.timeline and can_read(user, rt, "supply_pressure", "supply_flow", "irrigation")
+        else None,
+        checks=diagnostics(
+            rt.options,
+            rt.hass.states,
+            now,
+            lambda eid: user.permissions.check_entity(eid, POLICY_READ),
+        ),
+    )
+
+
+def reserve_note(reserve, plan=None):
+    available = reserve["available"]
+    if available is None:
+        return "Check household tank readings."
+    text = f"Available {available:g} L · Keep {reserve['emergency']:g} L aside."
+    if reserve["days"] is not None:
+        text += f" About {reserve['days']:g} days of use."
+    if plan and plan["shortfall"] is not None:
+        text += f" Estimated use {plan['demand']} L over {plan['hours']:g} h."
+        if plan["overCapacity"]:
+            text += " Required reserve exceeds capacity."
+        if plan["shortfall"]:
+            text += f" Short by {plan['shortfall']} L."
+        else:
+            text += " Reserve looks sufficient."
+    elif plan:
+        text += " Daily use unknown."
+    return text
+
+
 def can_alert(user, rt, kind):
     if not rt.supports(kind):
         return False
+    if kind == "budget":
+        return can_read(user, rt, "usage_meter")
+    if kind in ("tank_low", "tank_critical", "preparedness"):
+        return tanks_allowed(user, rt)
     if kind in ("household", "recovery"):
         return can_monitor(user, rt)
     if kind == "leak":
@@ -85,6 +147,8 @@ def briefing(user, rt, now):
         litres = rt.meter.days.get(yesterday.isoformat())
         if litres is not None:
             parts.append(f"Yesterday {litres:.0f} L recorded")
+    if (reserve := reserve_for(user, rt, now)) and reserve["usableCapacity"]:
+        parts.append(reserve_note(reserve))
     if can_monitor(user, rt):
         parts.append(rt.monitor.status)
     if rt.leaks and rt.leaks.alarm and can_alert(user, rt, "leak"):
@@ -119,7 +183,11 @@ def message(k, r):
             "message": f"{r['area']} · {r['title']}\nStart {local(r['start'])} · #{r['id']}",
         }
     title = "Water Watch ZA · " + TRIGGERS[k]
-    if k == "leak":
+    if k in ("tank_low", "tank_critical"):
+        body = f"{r['name']} · {r['percent']:g}% · {r['litres']} L remaining."
+    elif k == "budget":
+        body = f"Estimated cycle cost R{r['cost']:.2f} · Budget R{r['limit']:.2f}."
+    elif k == "leak":
         body = f"{r['status']} · {r['rate']:g} L/min\nAbout {r['litres']:g} L observed over {r['minutes']} min. Check taps, irrigation and plumbing."
     elif k == "recovery":
         body = f"Pressure back at {r['bar']:g} bar. Check water supply at home."
@@ -171,9 +239,15 @@ async def send(hass, runtime, events, *, recipient=None, now=None):
         if not allowed(hass, user):
             continue
         for kind, row in events:
+            readiness = (
+                kind == "day"
+                and row.get("local")
+                and "preparedness" in pref["events"]
+                and can_alert(user, runtime, "preparedness")
+            )
             if (
                 items.get(uid) is not pref
-                or (not recipient and not match(pref, kind, row))
+                or (not recipient and not readiness and not match(pref, kind, row))
                 or muted(pref, kind, now)
             ):
                 continue
@@ -184,6 +258,14 @@ async def send(hass, runtime, events, *, recipient=None, now=None):
                 continue
             payload = briefing(user, runtime, now) if kind == "briefing" else message(kind, row)
             tank = pref.get("reserve")
+            if readiness or kind in ("household", "hour", "reminder"):
+                reserve = reserve_for(user, runtime, now)
+                if reserve and reserve["usableCapacity"]:
+                    tank = None
+                    plan = prepare(reserve, row, now) if kind != "household" else None
+                    payload["message"] += "\n" + reserve_note(reserve, plan)
+                    if kind != "household" and not plan:
+                        payload["message"] += " Duration unknown."
             if (
                 kind == "household"
                 and tank
@@ -317,6 +399,7 @@ async def handle(hass, connection, msg):
         msg["id"],
         {
             **rt.dashboard(),
+            **household_details(user, rt, datetime.now(UTC)),
             "phones": {k: v[0] for k, v in devices.items()},
             "phone": pref.get("phone"),
             "events": pref.get("events", []),

@@ -5,12 +5,14 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from .analytics import LeakWatch, Meter
+from .analytics import SAST, LeakWatch, Meter
 from .const import DOMAIN, INTERVALS, NAME, PROVINCES
 from .household import SupplyMonitor, local_context
 from .model import Transitions, instant
 from .outlook import outlook
+from .planning import Reserves, bill
 from .providers import Client, Down
+from .reliability import Reliability
 from .water import RESERVOIRS, observe, overdue_events, summary, supply
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,7 +38,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.5.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.6.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -62,6 +64,9 @@ class Runtime:
         self.analytics = {}
         self.projections = {}
         self.meter = None
+        self.reserves = None
+        self.timeline = None
+        self.billing = None
         self.leaks = (
             LeakWatch(self.options)
             if self.options.get("leak_watch") and self.options.get("supply_flow")
@@ -70,6 +75,12 @@ class Runtime:
         self.monitor = SupplyMonitor(self.options) if self.options.get("supply_pressure") else None
 
     def supports(self, kind):
+        if kind == "budget":
+            return bool(self.meter and self.options.get("tiers") and self.options.get("budget"))
+        if kind in ("tank_low", "tank_critical"):
+            return bool(self.options.get("tanks"))
+        if kind == "preparedness":
+            return self.city and any(t.get("included", True) for t in self.options.get("tanks", []))
         if kind in ("household", "recovery"):
             return self.monitor is not None
         if kind == "leak":
@@ -81,6 +92,14 @@ class Runtime:
         return c.data if c and c.last_update_success else None
 
     def value(self, key):
+        if key == "combined_storage":
+            return (
+                sum(r["litres"] for r in self.reserves.rows)
+                if self.reserves.rows and all(r["litres"] is not None for r in self.reserves.rows)
+                else None
+            )
+        if key == "cycle_cost":
+            return self.billing["total"] if self.billing and self.billing["complete"] else None
         if key == "daily_consumption":
             return self.meter.current
         if key == "storage_trend":
@@ -276,8 +295,17 @@ class Runtime:
             previous = self.meter.current
             self.meter.sample(states.get(self.options["usage_meter"]), now)
             changed = previous != self.meter.current
-            if tick:
-                self.analytics_store.async_delay_save(lambda: self.analytics, 30)
+            if self.options.get("tiers") and (changed or tick):
+                self.billing = bill(self.meter, self.options, now.astimezone(SAST).date())
+                b = self.billing
+                if (
+                    b["budget"]
+                    and b["complete"]
+                    and b["total"] >= b["budget"]
+                    and self.analytics["meter"].get("budget_sent") != b["start"]
+                ):
+                    self.analytics["meter"]["budget_sent"] = b["start"]
+                    self.dispatch([("budget", dict(cost=b["total"], limit=b["budget"]))])
         if self.leaks:
             previous = self.leaks.status
             irrigation = self.options.get("irrigation")
@@ -289,7 +317,15 @@ class Runtime:
             if event:
                 self.dispatch([("leak", event)])
             flow_changed = previous != self.leaks.status
-        if changed or flow_changed or (tick and (self.leaks or self.meter)):
+        if self.reserves:
+            old_levels = [r["percent"] for r in self.reserves.rows]
+            self.dispatch(self.reserves.sample(states, now))
+            flow_changed = flow_changed or old_levels != [r["percent"] for r in self.reserves.rows]
+        if self.timeline:
+            self.timeline.sample(now, self.monitor, self.leaks, self.get("unplanned"))
+        if tick and (self.timeline or self.reserves or self.meter):
+            self.analytics_store.async_delay_save(lambda: self.analytics, 30)
+        if changed or flow_changed or (tick and (self.timeline or self.reserves or self.meter)):
             # Publish graph and flow progress once per minute, immediately on alarms.
             if tick or flow_changed:
                 self.revision += 1
@@ -327,6 +363,14 @@ async def async_setup_entry(hass, entry):
 
     runtime.analytics_store = Store(hass, 1, DOMAIN + ".analytics")
     runtime.analytics = await runtime.analytics_store.async_load() or {}
+    if runtime.options.get("tanks"):
+        runtime.reserves = Reserves(runtime.options, runtime.analytics.setdefault("tanks", {}))
+    else:
+        runtime.analytics.pop("tanks", None)
+    if runtime.monitor or runtime.leaks:
+        runtime.timeline = Reliability(
+            runtime.options, runtime.analytics.setdefault("timeline", {})
+        )
     if runtime.options.get("usage_meter"):
         runtime.meter = Meter(runtime.options, runtime.analytics.setdefault("meter", {}))
     if runtime.city:
@@ -362,7 +406,7 @@ async def async_setup_entry(hass, entry):
         )
         entry.async_on_unload(coord.async_add_listener(partial(on_change, src)))
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "binary_sensor"])
-    if runtime.monitor or runtime.meter or runtime.leaks:
+    if runtime.monitor or runtime.meter or runtime.leaks or runtime.reserves:
 
         @callback
         def household_changed(event):
@@ -375,6 +419,7 @@ async def async_setup_entry(hass, entry):
             for k in ("supply_pressure", "supply_flow", "usage_meter", "irrigation")
             if runtime.options.get(k)
         }
+        monitored.update(t["entity"] for t in runtime.options.get("tanks", []))
         entry.async_on_unload(async_track_state_change_event(hass, monitored, household_changed))
         now = datetime.now(UTC)
         runtime.check_supply(now)

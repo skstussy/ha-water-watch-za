@@ -6,6 +6,15 @@
 
 Follow [Install](../README.md#install), then choose **Settings → Devices & services → Add integration → Water Watch ZA**. One shared configuration serves the household. Use **Configure** on that integration to make changes later.
 
+### Use the setup wizard
+
+Choose your region and the features you use. The wizard only asks about selected features. New storage and billing features start off. Existing dashboard cards, single-tank settings and phone preferences continue working after the upgrade.
+
+- **Location and all settings** lets you change coverage, add or remove tanks and turn features on or off. Keep the features you still use selected.
+- On an existing installation, choose a single section to change consumption and billing, supply monitoring, reserve thresholds or data source intervals. Switching regions always opens the full wizard.
+- **Diagnostics** shows sensor readings and warns about unavailable sensors, missing units and stale values. Choose **Refresh readings** to repeat the check, **Edit settings** to revisit your choices or **Save settings** to apply them. You can save while a sensor is offline.
+- Open the dashboard’s source count to check configuration health again. Use the bell for private phone and schedule settings.
+
 ### Choose coverage
 
 - **Cape Town** includes municipal water and sanitation notices, the City's six main dams, restrictions and a separate Western Cape provincial report.
@@ -39,7 +48,7 @@ Open **Layout and visibility** below the form. Tick the tabs, overview sections 
 | Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Red clocks mark overdue incidents, amber marks other incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
 | Maintenance | Compare scheduled starts and estimated ends. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
 | Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
-| My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. The card's consumption field displays a reading directly. For charts, set up a meter in the integration. |
+| My water | Switch between **Usage**, **Tanks**, **Costs** and **History**. The visual card editor can display extra sensors, including a leak detector where on means wet. To collect history or receive alerts, configure shared sensors in the integration. |
 
 ### Read the storage outlook
 
@@ -77,7 +86,7 @@ Choose **30 days** to check local unplanned incident frequency and observed time
 
 ## Monitor household supply
 
-1. In **Settings → Devices & services → Water Watch ZA → Configure**, choose your existing coverage. Select a mains pressure sensor under **Monitor household pressure**. Optionally select a flow rate sensor on the same supply. Clear the pressure field to stop pressure monitoring. The flow sensor can also be used independently for leak detection.
+1. In **Settings → Devices & services → Water Watch ZA → Configure**, choose **Supply monitoring**. Select a mains pressure sensor under **Monitor household pressure**. Optionally select a flow rate sensor on the same supply. Clear the pressure field to stop pressure monitoring. The flow sensor can also be used independently for leak detection.
 2. Set a threshold and duration for your property. The defaults are below **0.5 bar for 2 minutes**. Home Assistant checks on sensor changes and every minute, so the alert can arrive up to a minute after the duration has elapsed.
 3. Check **Household water supply** on the device or **My water** on the card. To receive a push, open the bell, choose your phone, tick **Sustained low household pressure** and save. The same event is available as a device trigger for visual automations in every province.
 
@@ -87,11 +96,11 @@ The integration runs one shared monitor even when no dashboard is open. The card
 
 One alert is sent per sustained drop. Pressure must recover to at least 0.1 bar above the threshold to rearm. Missing, invalid or older-than-30-minute pressure readings interrupt the waiting period. Supported pressure units are bar, mbar, Pa, hPa, kPa, MPa, psi and atm. Flow accepts L/min, L/s, L/h, m³/h, m³/s, gal/min and gpm. Choose sensors that report regularly.
 
-Cape Town alerts include the latest local incident context when available. Save the alert from a card with a tank sensor to include the tank level and, when possible, estimated days remaining. This saves the card's tank and consumption settings in your notification preferences on Home Assistant. Save again after changing those settings. The integration checks access before including readings in a message.
+Cape Town alerts include the latest local incident context when available. Shared tanks selected for household use take priority for pressure alerts. With no shared reserve, save the alert from a card with a tank sensor to include the tank level and, when possible, estimated days remaining. This saves the card's tank and consumption settings in your notification preferences on Home Assistant. Save again after changing those settings. The integration checks access before including readings in a message.
 
 ## Track consumption
 
-1. Go to **Settings → Devices & services → Water Watch ZA → Configure**. Select **Consumption meter**. Use a daily volume sensor that resets at midnight South African Standard Time (SAST), or turn on **Meter reports a running total** for a cumulative meter. Choose a sensor in litres, kL or m³.
+1. Go to **Settings → Devices & services → Water Watch ZA → Configure**. Choose **Consumption and billing**, then select **Consumption meter**. Use a daily volume sensor that resets at midnight South African Standard Time (SAST), or turn on **Meter reports a running total** for a cumulative meter. Choose a sensor in litres, kL or m³.
 2. Optionally set **Daily target in litres**. For example, with a target of 400 L, **High consumption** turns on above 400 L. Set the target to zero to disable it.
 3. Open **My water**. Switch between 7 or 30 days, 8 weeks and 12 months. Weeks begin on Monday. Select a bar for its value and comparison. Today's reading covers the day so far.
 
@@ -101,7 +110,7 @@ The month-end estimate needs seven complete preceding days and coverage from the
 
 ## Detect unusual flow
 
-In **Configure**, select **Household flow rate** and enable **Detect unusual flow and possible leaks**. Choose a sensor that reports at least every five minutes. Check **My water** for current status or enable **Possible household leak** in the bell. The defaults flag any of these patterns.
+In **Configure → Supply monitoring**, select **Household flow rate** and enable **Detect unusual flow and possible leaks**. Choose a sensor that reports at least every five minutes. Check **My water** for current status or enable **Possible household leak** in the bell. The defaults flag any of these patterns.
 
 | Pattern | Default rule |
 | --- | --- |
@@ -115,9 +124,52 @@ One warning is sent per continuous run. Falling below the minimum, pausing for i
 
 The integration checks access to source sensors for detailed card readings and alerts. Derived entities such as **Daily consumption** and **Possible leak** are shared Home Assistant entities. Review their visibility if household readings are private.
 
+## Manage shared tanks
+
+1. Choose **Configure → Location and all settings**. Set **Shared tanks** to the number of separate level sensors you have, up to 12. Each must report 0–100 with a % unit. Readings older than 24 hours are marked stale.
+2. Set the low and critical thresholds, initially 25% and 10%. In the bell, choose **Tank level low** and **Tank level critical**. The first valid reading sets the baseline. A drop straight to critical generates the critical event only.
+3. Enter each tank’s name, sensor and capacity. Clear **Include in outage planning** for tanks that cannot supply the household. They still contribute to combined storage and retain their individual alerts.
+4. In **My water → Tanks**, tap a tank to inspect up to 30 days of hourly percentage readings and estimated refills. A rise of at least two percentage points counts as a refill. Increases within 30 minutes are grouped. Simultaneous use and sensor noise can affect estimates.
+
+The combined percentage is total litres divided by total capacity. A missing level makes the combined reading unknown. Household estimates can still work if only an excluded tank is unavailable. Replacing a level sensor or changing its capacity starts a fresh history for that tank. Reducing the count removes the last tanks and their shared history.
+
+### Plan for water interruptions
+
+Enter typical daily use and the litres you want to keep aside. With seven complete days of meter history the integration uses the measured average when positive. Otherwise it uses your fallback. Zero disables the fallback. Choose a meter that represents demand on these tanks. Days remaining exclude the emergency reserve and assume no refills.
+
+For example, 1,000 L available with 200 L kept aside and use of 400 L/day gives two days. For 12 hours of planned work, the model expects 200 L of use and requires 400 L including the emergency reserve. With 300 L available, the suggested refill is 100 L.
+
+Cape Town shows the next local work window in **Tanks**. Expand a planned notice to see its own estimate. Each window is evaluated independently, assuming a full interruption for the remaining scheduled hours. Estimates cannot anticipate prior usage, extensions or refills. Missing start or end times prevent a duration estimate. During low pressure the household status shows the estimated remaining supply when available.
+
+Choose **Check reserve before local work (24 h)** in the bell. Selecting the standard 24-hour reminder as well sends one combined message. Home Assistant must be running with the notice available at that time. Personal quiet hours apply.
+
+<img src="tanks.png" width="340" alt="Example of three tanks, an outage estimate and a refill chart">
+
+## Estimate water costs
+
+Open **Configure → Consumption and billing** and select **Estimate municipal water costs**. Enter tax-inclusive rates in rand. Choose a billing start day from 1 to 31. The cycle runs through the day before the next start date. Days beyond the end of a shorter month move to its last day. Dates use SAST.
+
+Use one block for a flat rate, or up to 12 increasing start volumes in kL. The first block starts at zero and the last has no upper limit. Only litres in each block are charged at its rate. For example, with a free first 6 kL, R10/kL from 6 kL and R20/kL from 10 kL, the water charge for 12 kL is R80. Add fixed charges once per cycle and a flat sanitation rate per kL if applicable.
+
+**My water → Costs** shows charges for recorded consumption. Partial cycles are marked. A projection requires all elapsed days in the cycle, a current reading and seven complete preceding days. With a daily target, the card also compares projected spending with using the target each day. A positive cycle budget enables **Water budget reached** in the bell. It fires once per cycle when recorded costs reach the budget with complete coverage.
+
+Rates apply to the entire current cycle. The integration does not fetch official prices, calculate discounts, prorate tariff changes or model special sanitation caps. Compare estimates with your municipal statement.
+
+<img src="costs.png" width="340" alt="Example charge breakdown in rand">
+
+## Review household history
+
+Enable pressure monitoring or leak watch. Open **My water → History** and select 7, 30 or 90 days. Recording starts with this version. Reliability measures the share of observed pressure time without sustained low pressure. Gaps, unavailable readings and downtime are excluded. Without valid pressure coverage the percentage stays blank.
+
+The event list shows pressure drops and possible leaks separately. It records start, last observation, recovery or monitoring stop, unusual flow volume and any overlapping local unplanned notice reference. An overlap cannot establish a cause. Low pressure does not prove a complete interruption. The estimated volume includes all flow during a flagged run.
+
+**Export CSV** downloads events overlapping the selected window with UTC timestamps, durations in seconds, status, flow litres and City notice IDs. The summary clips pressure durations to the selected period. Event rows show the full recorded event. Changing region, monitored pressure or flow entities or the irrigation exclusion starts a new timeline. Household history is separate from the 30-day City log.
+
+<img src="history.png" width="340" alt="Example pressure reliability and household events">
+
 ## Estimate your tank reserve
 
-In **Edit card** select your tank percentage sensor and enter the tank capacity in litres. Select an average daily use sensor or specify a typical number of litres per day. A selected sensor takes priority. Use litres or cubic metres per day, with supported units such as L, L/day, m³ or kL. Keep the daily consumption display separate so a meter that resets at midnight does not inflate your estimate. If your average sensor is missing, zero or invalid, the estimate is unavailable.
+For a single card without shared tanks, in **Edit card** select your tank percentage sensor and enter the tank capacity in litres. Select an average daily use sensor or specify a typical number of litres per day. A selected sensor takes priority. Use litres or cubic metres per day, with supported units such as L, L/day, m³ or kL. Keep the daily consumption display separate so a meter that resets at midnight does not inflate your estimate. If your average sensor is missing, zero or invalid, the estimate is unavailable.
 
 The **My water** panel multiplies capacity by the tank fraction and divides by daily use. For example, 78% of 5,000 L gives 3,900 L, about 9.3 days at 420 L/day. This assumes a linear level sensor, usable capacity and constant use, with no refills. It does not control pumps or valves.
 
@@ -168,6 +220,8 @@ Cape Town offers ten standard triggers. Local incident overdue, new local incide
 
 All profiles offer extra triggers for sustained low pressure and pressure recovery when a pressure sensor is configured, and possible leaks when leak detection is enabled. Use **Possible supply interruption**, **Possible leak** and **High consumption** as binary conditions when configured. **Storage trend** shows percentage points per week once enough observations are available.
 
+Configured shared tanks add **Combined tank storage** in litres and device triggers for low and critical tank levels. Billing adds **Estimated cycle cost** in ZAR and a budget trigger when a budget is set. These derived entities are shared. Review who can read them. Detailed dashboard and alert data also require access to the source sensors.
+
 The device also exposes overview, data sources and provincial storage sensors. Cape Town adds dam storage, local incident and planned work counts, next future maintenance start, next future incident forecast end and water restrictions. Use these in ordinary visual state or numeric triggers. An unavailable source produces an unavailable reading. A missing future time appears as unknown.
 
 ## Refresh settings and service health
@@ -194,4 +248,4 @@ Counts include attempts in the last 24 hours since Core started, grouped by host
 - **No nearby notices** — Compare **Show citywide**, check the source count and review suburb names. Missing or approximate locations can cause a missed match.
 - **Report unavailable** — Check its source directly. The integration rejects Cape Town summaries older than seven days and DWS reports older than sixteen days. A successful check and the date of the reading are separate.
 - **Updates** — Download the new version in HACS, restart Core and refresh the dashboard. For manual installs replace the integration folder from the new release first.
-- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences, incident log, consumption history and local provincial reports.
+- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences, incident log, consumption history, local provincial reports, tank data and household history.

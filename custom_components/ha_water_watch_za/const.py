@@ -15,6 +15,9 @@ PROVINCES = {
 }
 REGIONS = {"CPT": "Cape Town · City alerts & dams", **PROVINCES}
 TRIGGERS = {
+    "tank_low": "Tank level low",
+    "tank_critical": "Tank level critical",
+    "budget": "Water budget reached",
     "recovery": "Household pressure recovered",
     "leak": "Possible household leak",
     "household": "Sustained low household pressure",
@@ -30,7 +33,11 @@ TRIGGERS = {
     "restriction": "Restriction level changed",
 }
 # The narrower closure preference uses the same event as the existing general alert.
-ALERTS = {**TRIGGERS, "incident_resolved": "Local incident resolved or closed"}
+ALERTS = {
+    **TRIGGERS,
+    "preparedness": "Check reserve before local work (24 h)",
+    "incident_resolved": "Local incident resolved or closed",
+}
 # Incident frequency is in seconds. All other settings use minutes.
 INTERVALS = {
     "unplanned": (210, 210, 900, 30),
@@ -45,6 +52,8 @@ CITY = "https://service-alerts.cct-datascience.xyz/v1.3/service-alerts/current/"
 DAMS = "https://www.waterdashboard.co.za/api/v1/"
 DWS = "https://www.dws.gov.za/Hydrology/Weekly/ProvinceWeek.aspx?region="
 SENSORS = {
+    "combined_storage": ("Combined tank storage", "storage-tank"),
+    "cycle_cost": ("Estimated cycle cost", "cash"),
     "daily_consumption": ("Daily consumption", "water"),
     "storage_trend": ("Storage trend", "chart-line"),
     "household": ("Household water supply", "water-pump"),

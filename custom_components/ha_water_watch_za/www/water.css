@@ -1850,6 +1850,173 @@ main > .hero + .hero {
   font-weight: 600;
   color: var(--aqua);
 }
+.home-menu {
+  padding: 4px;
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  gap: 3px;
+}
+.home-menu .pill {
+  padding: 8px 3px;
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+  font-size: 13px;
+}
+.good {
+  color: var(--aqua);
+}
+.attention {
+  color: var(--incident, #ffc078);
+}
+.reserve-jump,
+.tank-info {
+  width: 100%;
+  text-align: left;
+}
+.reserve-jump > span,
+.tank-info > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reserve-jump svg,
+.log-event svg {
+  color: var(--aqua);
+}
+.storage-total,
+.costs,
+.reliability,
+.readiness,
+.event-log,
+.sensor-checks,
+.vessel {
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+  padding: 15px;
+}
+.storage-total,
+.reliability,
+.costs:first-of-type {
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--aqua) 9%, var(--plate)),
+    var(--plate)
+  );
+}
+.big-reading {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  margin-top: 9px;
+}
+.big-reading small {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  display: inline-block;
+}
+.facts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 12px 0;
+  gap: 10px;
+}
+.facts span {
+  font-weight: 620;
+  line-height: 1.6;
+}
+.facts small {
+  font-weight: 400;
+  line-height: 1.25;
+  margin-bottom: 4px;
+}
+.readiness b {
+  display: block;
+  margin-bottom: 5px;
+}
+.vessel {
+  padding: 0;
+  overflow: hidden;
+}
+.tank-info {
+  gap: 12px;
+  justify-content: space-between;
+  padding: 14px;
+}
+.tank-info > span:nth-child(3) {
+  text-align: right;
+}
+.tank-info[aria-expanded="true"] svg:last-child {
+  transform: rotate(90deg);
+}
+.tank-info .tank {
+  width: 42px;
+  height: 60px;
+}
+.tank-log {
+  border-top: 1px solid var(--edge);
+  padding: 14px;
+}
+.tank-log svg {
+  display: block;
+  width: 100%;
+  height: 84px;
+  margin: 9px 0;
+}
+.scroll-events {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.costs .line {
+  margin-top: 8px;
+}
+.costs h4 {
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  margin: 12px 0 4px;
+}
+.log-event {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--edge);
+}
+.log-event > div:last-child,
+.sensor-checks .entry > span:last-child {
+  text-align: right;
+}
+.event-log > small {
+  margin: 4px 0 14px;
+}
+.event-log button:disabled {
+  opacity: 0.5;
+}
+.reliability .periods {
+  margin-top: 12px;
+}
+@container (max-width:400px) {
+  .facts span {
+    font-size: 13px;
+  }
+  .facts small {
+    font-size: 11px;
+  }
+  .tank-info {
+    gap: 7px;
+    padding: 11px;
+  }
+  .log-event {
+    grid-template-columns: 1fr auto;
+  }
+  .log-event svg {
+    display: none;
+  }
+}
 .schedule[open] summary {
   margin-bottom: 12px;
 }

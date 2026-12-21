@@ -6,15 +6,81 @@ import sys
 from datetime import datetime, timedelta
 from math import cos, sin
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from custom_components.ha_water_watch_za.analytics import SAST, consumption  # noqa: E402
 from custom_components.ha_water_watch_za.const import ALERTS  # noqa: E402
 from custom_components.ha_water_watch_za.outlook import outlook  # noqa: E402
+from custom_components.ha_water_watch_za.planning import Reserves, bill, diagnostics  # noqa: E402
+from custom_components.ha_water_watch_za.reliability import Reliability  # noqa: E402
 from custom_components.ha_water_watch_za.water import RESERVOIRS  # noqa: E402
 
 WEB = ROOT / "custom_components/ha_water_watch_za/www"
+
+
+def sample_household(days, today):
+    now = datetime.combine(today, datetime.min.time(), tzinfo=SAST) + timedelta(hours=12)
+    stamp = int(now.timestamp())
+    meter = SimpleNamespace(days=days, current=310, target=450, store={"partial": []})
+    settings = dict(
+        billing_day=1,
+        tiers=[dict(start=0, rate=12), dict(start=6, rate=24.5), dict(start=10, rate=36)],
+        sewer_rate=8,
+        fixed_charge=85,
+        budget=500,
+        emergency=500,
+        tanks=[
+            dict(entity=f"sensor.tank_{i}", capacity=capacity, name=name, included=i != 2)
+            for i, (name, capacity) in enumerate(
+                [("Main JoJo", 5000), ("Backup tank", 2500), ("Rainwater", 2500)]
+            )
+        ],
+    )
+    store = {}
+    reserves = Reserves(settings, store)
+    for i in reversed(range(30 * 24)):
+        when = now - timedelta(hours=i)
+        states = {
+            t["entity"]: SimpleNamespace(
+                state=str(round([85, 45, 72][j] + ((i + j * 24) % 168 - j * 24) * 0.23, 1)),
+                last_reported=when,
+                attributes={"unit_of_measurement": "%"},
+            )
+            for j, t in enumerate(settings["tanks"])
+        }
+        for state in states.values():
+            state.state = str(min(100, float(state.state)))
+        reserves.sample(states, when)
+    journal = Reliability({}, {})
+    journal.coverage.extend(
+        [[stamp - 90 * 86400, stamp - 10 * 86400], [stamp - 10 * 86400 + 5400, stamp]]
+    )
+    for age, minutes, reason, litres in [
+        (2, 63, "Continuous flow", 179),
+        (4, 41, "Possible interruption", None),
+        (16, 18, "Low pressure", None),
+        (48, 95, "Possible interruption", None),
+    ]:
+        start = stamp - age * 86400
+        journal.events.append(
+            dict(
+                kind="Leak" if litres else "Pressure",
+                reason=reason,
+                state="Flow ended" if litres else "Recovered",
+                start=start,
+                end=start + 60 * minutes,
+                notice="1001" if age == 4 else None,
+                litres=litres,
+            )
+        )
+    return dict(
+        reserves=reserves.summary(meter, now),
+        billing=bill(meter, settings, today),
+        timeline=journal.summary(now),
+        checks=diagnostics(settings, states, now),
+    )
 
 
 def sample_analytics():
@@ -36,7 +102,12 @@ def sample_analytics():
     for key, level in (("storage", 78.4), ("province", 71.3)):
         series = [(day, round(p + level - 78.4, 1)) for day, p in history]
         projections[key] = outlook({"date": today.isoformat(), "percent": level}, series, 50)
-    return dict(consumption={**usage, "current": 310}, outlook=projections, history=history[-365:])
+    return dict(
+        **sample_household(days, today),
+        consumption={**usage, "current": 310},
+        outlook=projections,
+        history=history[-365:],
+    )
 
 
 def render():
@@ -80,13 +151,14 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <option value="clear">No incidents</option>
 <option value="leak">Possible leak</option>
 </select></label>
+<label>Tanks <select id="tanks"><option value="normal">Typical</option><option value="low">Low reserve</option><option value="offline">Sensor offline</option><option value="card">Single card tank</option></select></label>
 <label>Dam level <input type="range" min="0" max="100" value="78.4" step="0.1" id="level" aria-label="Simulated dam level"></label>
 <label><input type="checkbox" id="priority" checked> Smart overview</label></aside>
 <water-watch-za-editor></water-watch-za-editor>
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.5.0">',
+            '<link rel="stylesheet" href="${root}water.css?v=0.6.0">',
             "<style>" + css + "</style>",
         )
         + """
@@ -107,6 +179,35 @@ const mock={sites,region:"CPT",outages:{count:1,minutes:117,items:[{id:1001,area
 const samples="""
         + json.dumps(sample_analytics(), separators=(",", ":"))
         + """;
+mock.billing=samples.billing;
+mock.timeline=samples.timeline;
+function scenario(mode){
+    if(mode==="card"){
+        mock.reserves=null;mock.plans=[];mock.checks=[];
+        return;
+    }
+    mock.reserves=structuredClone(samples.reserves);
+    mock.checks=structuredClone(samples.checks);
+    const r=mock.reserves;
+    if(mode==="low"){
+        for(const [i,t] of r.tanks.entries()){
+            if(!t.included)continue;
+            t.percent=i?5:7;t.litres=t.capacity*t.percent/100;t.status="Critical";
+            t.history.at(-1)[1]=t.percent;
+            mock.checks[i].value=t.percent+" %";
+        }
+        r.available=475;r.days=0;r.litres=2275;r.percent=22.8;
+    }
+    if(mode==="offline"){
+        Object.assign(r.tanks[0],{percent:null,litres:null,status:"Unknown",error:"Unavailable"});
+        Object.assign(mock.checks[0],{value:"—",error:"Unavailable"});
+        r.available=r.litres=r.days=r.percent=null;
+    }
+    const demand=Math.ceil(r.rate/4);
+    mock.plans=[{...feeds.planned[0],hours:6,demand,required:r.emergency+demand,shortfall:r.available==null?null:Math.max(0,r.emergency+demand-r.available)}];
+}
+scenario("normal");
+document.querySelector("#tanks").onchange=e=>{scenario(e.target.value);card.paint()};
 mock.outlook=samples.outlook;
 mock.consumption=samples.consumption;
 mock.feeds.history=samples.history;
@@ -186,4 +287,12 @@ if __name__ == "__main__":
             if tab == "map":
                 page.locator('[data-a="layer:0"]').click()
             page.locator("ha-card").screenshot(path=ROOT / f"docs/{name}.png")
+            if name == "home":
+                page.set_viewport_size({"width": 390, "height": 840})
+                for section in ("tanks", "costs", "history"):
+                    page.locator(f'[data-a="water:{section}"]').click()
+                    if section == "tanks":
+                        page.locator('[data-a="tanklog:0"]').click()
+                    page.mouse.move(0, 0)
+                    page.locator("ha-card").screenshot(path=ROOT / f"docs/{section}.png")
         browser.close()

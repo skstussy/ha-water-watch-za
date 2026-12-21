@@ -22,7 +22,19 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.5.0/water-watch-za-preview.html) and open it in a browser to explore consumption charts, dam projections and simulated household alerts.*
+*Screenshots use Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.6.0/water-watch-za-preview.html) and open it in a browser to explore tank levels, billing estimates and household history.*
+
+## New in 0.6.0
+
+- **Shared tanks** combine up to 12 level sensors. Track storage, estimated refills, low and critical levels and days of household water remaining.
+- **Water costs** calculate the current bill and likely cycle total from your own tariff blocks, fixed charges, sanitation rate and billing date. Set a budget for alerts.
+- **Outage planning** compares your usable reserve with expected demand during local Cape Town maintenance. Exclude irrigation tanks and keep emergency water aside.
+- **Household history** shows pressure drops, recovery times and possible leaks over 7, 30 or 90 days. Download events as CSV.
+- **Guided setup** groups settings by feature and previews sensor readings and unit warnings before saving. Existing dashboards and phone preferences carry over.
+
+Open **Settings → Devices & services → Water Watch ZA → Configure** to enable the new features. See [shared tanks](docs/MANUAL.md#manage-shared-tanks), [billing](docs/MANUAL.md#estimate-water-costs) and [household history](docs/MANUAL.md#review-household-history).
+
+<p align="center"><img src="docs/tanks.png" width="31%" alt="Shared tank levels, refill history and outage planning"> <img src="docs/costs.png" width="31%" alt="Estimated bill and tariff blocks"> <img src="docs/history.png" width="31%" alt="Household reliability and pressure events"></p>
 
 ## New in 0.5.0
 
@@ -71,7 +83,8 @@ Open Cape Town incidents that pass the City's estimated end get a **red clock** 
 | Low storage trigger and Companion App alerts | Six major dams combined | Provincial total |
 | Reservoir map and station comparisons | Yes | Yes |
 | Storage outlook | Six main dams and Western Cape | Selected province after about four weeks of reports |
-| Tank reserve, consumption, pressure, flow and leak readings | Optional | Optional |
+| Shared tanks, consumption, tariff estimates and household history | Optional | Optional |
+| Reserve estimates for planned work | Local maintenance | Cape Town profile only |
 | City water and sanitation notices, affected areas and map | Yes | Cape Town profile only |
 | Maintenance countdowns, crew and estimated end updates | Yes | Cape Town profile only |
 | Six-dam history and reported restriction level | Yes | Cape Town profile only |
@@ -85,7 +98,7 @@ Use Home Assistant Core 2026.4 or later. Internet access is needed for the publi
 1. [Open the repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-water-watch-za&category=integration) or open HACS → **⋮ → Custom repositories**. Add `https://github.com/skstussy/ha-water-watch-za` as an **Integration**.
 2. Download **Water Watch ZA** and restart Home Assistant Core.
 3. Open **Settings → Devices & services → Add integration → Water Watch ZA**. Choose coverage and confirm settings.
-4. Refresh the browser. Edit a dashboard, choose **Add card → By card → Water Watch ZA** and save. Use the visual editor to connect household sensors if you have them.
+4. Refresh the browser. Edit a dashboard, choose **Add card → By card → Water Watch ZA** and save. The integration wizard enables shared monitoring. Use the card editor for additional display-only sensors.
 
 Upgrading from 0.1.0? Update in HACS, restart Core and reload the dashboard. Your existing card is retained. Rainfall starts off. For a dedicated sidebar dashboard, follow the [visual walkthrough](docs/MANUAL.md#read-the-dashboard).
 

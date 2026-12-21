@@ -32,7 +32,11 @@ def due(pref, rows, now):
         if row["closed"] or not start or not (row["local"] or followed):
             continue
         existing = {60: "hour", 1440: "day"}.get(lead)
-        if existing and (followed or existing in pref["events"]):
+        if existing and (
+            followed
+            or existing in pref["events"]
+            or (lead == 1440 and row["local"] and "preparedness" in pref["events"])
+        ):
             continue
         delta = now - (start - timedelta(minutes=lead))
         if timedelta(0) <= delta < timedelta(minutes=2) and now < start:

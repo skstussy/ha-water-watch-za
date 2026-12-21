@@ -25,6 +25,7 @@ def test_card(tmp_path):
                 click("tab:" + tab)
                 assert p.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         assert "310 L" in p.locator("main").inner_text()
+        p.select_option("#tanks", "card")
         assert "9.3 days" in p.locator(".reserve").inner_text()
         p.evaluate('card.h.states["sensor.average"].state="unavailable";card.paint()')
         assert "Check average" in p.locator(".reserve").inner_text()

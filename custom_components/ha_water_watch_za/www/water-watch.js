@@ -31,6 +31,7 @@ const sections = {
   storage: "Dam levels",
   supply: "Local supply notices",
   household: "Household supply",
+  reserve: "Tank reserve",
   stats: "Statistics",
   nearby: "Nearby notices",
   province: "Provincial report",
@@ -104,6 +105,10 @@ const esc = (x) =>
 const icon = (k, size = 19) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
 const pct = (x) => (x == null ? "—" : Number(x).toFixed(1) + "%");
+const lit = (n) =>
+  n == null ? "—" : Number(n.toFixed(1)).toLocaleString("en-ZA") + " L";
+const rand = (n) => (n == null ? "—" : "R" + n.toFixed(2));
+const stampDate = (ts) => date(new Date(ts * 1000).toISOString(), true);
 const bound = (x) => Math.max(0, Math.min(100, x));
 const date = (x, time = false) =>
   !x || isNaN(Date.parse(x))
@@ -156,7 +161,7 @@ function chart(data) {
 }
 let suburbRequest;
 function loadSuburbs() {
-  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.5.0").then((r) =>
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.6.0").then((r) =>
     r.json(),
   ));
 }
@@ -353,7 +358,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.5.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.6.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     // Keep the input focused until a suggestion's click has been handled.
     this.el.addEventListener("pointerdown", (e) => {
@@ -709,6 +714,7 @@ class Water extends HTMLElement {
       `<div class="supply household ${tone}"><div class="line"><span class="status-title">${icon("pulse")}${esc(monitor?.status || "Household readings")}</span>
       ${this.views.includes("home") && this.tab !== "home" ? `<button class="link" data-a="tab:home">My water ${icon("arrow", 14)}</button>` : ""}</div>
       <small>${details.join(" · ") || "Readings unavailable"}</small><small>${info}</small>
+      ${this.lowSupply && this.data.reserves?.days != null ? `<small>Household reserve · ${lit(this.data.reserves.available)} · ≈ ${this.data.reserves.days} days above emergency reserve</small>` : ""}
       ${this.lowSupply && this.data.city ? `<small>${this.activeLocal.length ? "Local incident reported · " + esc(this.activeLocal[0].area) : this.f.unplanned ? "No active local incident reported" : "City incident feed unavailable"}</small>` : ""}</div>`
     );
   }
@@ -975,6 +981,19 @@ class Water extends HTMLElement {
       this.tab = "dams";
     }
     if (cmd === "province") this.province = !this.province;
+    if (cmd === "water") {
+      this.waterArea = val;
+      this.tankIndex = null;
+      this.tab = "home";
+    }
+    if (cmd === "tanklog")
+      this.tankIndex = this.tankIndex === Number(val) ? null : Number(val);
+    if (cmd === "window") {
+      this.windowDays = Number(val);
+      this.logLimit = 10;
+    }
+    if (cmd === "moreevents") this.logLimit = (this.logLimit || 10) + 10;
+    if (cmd === "csv") return this.exportEvents();
     if (cmd === "period") {
       this.period = val;
       this.selectedPeriod = null;
@@ -1107,6 +1126,10 @@ class Water extends HTMLElement {
       storage: this.hero(main, d.city),
       supply: d.city ? this.status() : this.municipal(),
       household: this.household(),
+      reserve:
+        d.reserves && this.views.includes("home")
+          ? `<button class="panel line reserve-jump" data-a="water:tanks">${icon("drop")}<span><b>Tank reserve · ${lit(d.reserves.available)}</b><small>${d.reserves.days != null ? d.reserves.days + " days above emergency reserve" : "Review shared tanks"}${d.plans?.[0]?.shortfall ? " · Short by " + lit(d.plans[0].shortfall) : ""}</small></span>${icon("arrow", 16)}</button>`
+          : "",
       stats: stats.length
         ? `<div class="stats" style="--columns:${stats.length}">${stats.join("")}</div>`
         : "",
@@ -1154,7 +1177,7 @@ class Water extends HTMLElement {
 ${
   active
     ? `<div class="detail">#${r.id} · ${esc(r.status)} · ${esc(r.location)}<p>${esc(r.detail)}</p>
-${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST</p>
+${r.planned ? this.planPanel(this.data.plans?.find((p) => p.id === r.id)) : ""}${this.tracker(r)}<p>Start ${date(r.start, true)} · Estimated end ${date(r.end, true)} SAST</p>
 <div class="areas">${esc(r.suburbs.join(" · ").toLowerCase())} ${r.distance == null ? "" : " · " + r.distance.toFixed(1) + " km from home"}</div>
 <div class="actions"><button data-a="phone:${r.id}">${icon("bell", 16)} ${this.data.following.includes(String(r.id)) ? "Following" : "Follow"}</button>
 ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button data-a="locate:${r.id}">${icon("map", 16)} Locate</button>` : ""}</div></div>`
@@ -1726,11 +1749,241 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       <small>Tap a bar for details. Stripes mark partial periods. ${c.estimate == null ? "A monthly estimate needs seven full days and coverage this month." : "Estimate based on the last seven complete days."}</small>
     </section>`;
   }
-  home() {
+  planPanel(plan) {
+    const r = this.data.reserves;
+    if (!plan || !r) return "";
+    const advice =
+      plan.shortfall == null
+        ? "Check tank readings and daily use"
+        : plan.overCapacity
+          ? `Short by ${lit(plan.shortfall)} · exceeds tank capacity`
+          : plan.shortfall
+            ? `Refill ${lit(plan.shortfall)} before work`
+            : "Reserve looks sufficient";
+    return `<section class="panel readiness">
+    <div class="line"><strong>Outage planning</strong>${icon("work")}</div>
+    <p>${esc(plan.area)} · ${date(plan.start, true)} – ${date(plan.end, true)} SAST</p>
+    <div class="facts"><span><small>Use · ${plan.hours} h</small>${lit(plan.demand)}</span><span><small>Keep aside</small>${lit(r.emergency)}</span><span><small>Available</small>${lit(r.available)}</span></div>
+    <b class="${plan.shortfall === 0 ? "good" : "attention"}">${advice}</b>
+    <small>Assumes a full interruption for the remaining work window. Recheck levels before work starts.</small>
+    </section>`;
+  }
+  tankPanel() {
+    const r = this.data.reserves;
+    if (!r)
+      return (
+        this.reserve() +
+        "<p>For shared tanks, refill history and outage planning, open Water Watch ZA → Configure and set the number of shared tanks.</p>"
+      );
+    const plan = this.data.city ? this.data.plans?.[0] : null;
+    const item = (t, i) => {
+      const h = t.history;
+      const points = h.map(([ts, p]) => [
+        ((ts - h[0][0]) / Math.max(1, h.at(-1)[0] - h[0][0])) * 288 + 4,
+        60 - p * 0.56,
+      ]);
+      const path = points
+        .map(
+          ([x, y], j) =>
+            (!j || h[j][0] - h[j - 1][0] > 7200 ? "M" : "L") + x + "," + y,
+        )
+        .join(" ");
+      const open = this.tankIndex === i;
+      const fills = t.fills;
+      return `<div class="panel vessel">
+        <button class="tank-info" data-a="tanklog:${i}" aria-expanded="${open}">
+        ${t.percent == null ? icon("alert", 32) : gauge(t.percent)}
+        <span><b>${esc(t.name)}</b><small>${lit(t.litres)} of ${lit(t.capacity)}</small>
+        <small>${t.included ? "Household" : "Excluded from reserve"} · ${fills.length} refill${fills.length === 1 ? "" : "s"}</small></span>
+        <span><b class="${t.status === "Normal" ? "good" : "attention"}">${pct(t.percent)}</b><small>${esc(t.error || t.status)}</small></span>${icon("arrow", 15)}</button>
+        ${
+          open
+            ? `<div class="tank-log"><div class="line"><b>Level history</b><small>Up to 30 days</small></div>
+          ${
+            h.length > 1
+              ? `<svg viewBox="0 0 296 64" preserveAspectRatio="none" role="img" aria-label="Hourly percentage level"><path d="M4 4H292M4 32H292M4 60H292" fill="none" stroke="var(--edge)"/><path d="${path}" stroke="var(--aqua)" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg>
+            <div class="line"><small>${stampDate(h[0][0])} · ${pct(h[0][1])}</small><small>${stampDate(h.at(-1)[0])} · ${pct(h.at(-1)[1])}</small></div>`
+              : "<p>Waiting for hourly readings.</p>"
+          }
+          <p>Estimated refills · ${lit(fills.reduce((sum, f) => sum + f[1], 0))} in the past 30 days</p>
+          <div class="scroll-events">${[...fills]
+            .reverse()
+            .map(
+              ([ts, n]) =>
+                `<div class="line"><small>${stampDate(ts)}</small><b>+${lit(n)}</b></div>`,
+            )
+            .join("")}</div>
+          </div>`
+            : ""
+        }</div>`;
+    };
+    return `<section class="panel storage-total">
+    <div class="line"><strong>Combined storage</strong><b>${pct(r.percent)}</b></div>
+    <div class="big-reading">${lit(r.litres)} <small>of ${lit(r.capacity)}</small></div>
+    ${r.litres == null ? "<p>Combined total unavailable. Check individual tanks below.</p>" : `<div class="meter"><i style="width:${bound(r.percent)}%"></i></div>`}
+    <div class="facts"><span><small>Household</small>${lit(r.available)}</span><span><small>Keep aside</small>${lit(r.emergency)}</span><span><small>Remaining</small>${r.days == null ? "—" : r.days + " days"}</span></div>
+    <small>${r.rate ? `At ${lit(r.rate)}/day · ${r.measured ? "7-day average" : "Typical use"} · excludes emergency reserve` : "Set typical use or collect seven full days of consumption."}</small>
+    </section>${this.planPanel(plan)}
+    <div class="line heading"><strong>Your tanks</strong><small>Tap for history</small></div>
+    ${r.tanks.map(item).join("")}`;
+  }
+  billingPanel() {
+    const b = this.data.billing;
+    if (!b)
+      return '<div class="panel"><strong>Estimate your water bill</strong><p>Under Water Watch ZA → Configure, enable Consumption and billing, select your meter and enter the rates on your municipal bill.</p></div>';
+    const balance = b.budget - (b.projected ?? b.total);
+    const rows = [
+      ["Water", b.water],
+      ["Sanitation", b.sanitation],
+      ["Fixed charges", b.fixed],
+    ];
+    return `<section class="panel costs"><div class="line"><strong>Estimated bill</strong><small>ZAR</small></div>
+    <small>${date(b.start)} – ${date(b.end)}</small>
+    <div class="big-reading">${rand(b.total)} <small>${lit(b.litres)} recorded</small></div>
+    ${b.complete ? "" : '<p class="attention">Partial cycle. Missing readings are excluded.</p>'}
+    ${
+      b.budget
+        ? `<div class="meter"><i style="width:${bound((100 * b.total) / b.budget)}%"></i></div>
+    <div class="line"><small>${Math.round((100 * b.total) / b.budget)}% used</small><small>Budget ${rand(b.budget)}</small></div>`
+        : ""
+    }
+    <div class="facts"><span><small>Projected total</small>${rand(b.projected)}</span>
+    ${b.budget ? `<span class="${balance < 0 ? "attention" : "good"}"><small>${b.projected != null ? "Projected" : "Current"} ${balance < 0 ? "overrun" : "balance"}</small>${b.complete ? rand(Math.abs(balance)) : "—"}</span>` : ""}</div>
+    ${b.projected == null ? "<p>A projection needs the full cycle so far and seven complete previous days.</p>" : ""}
+    ${b.savings == null ? "" : `<p>At the current pace, expect to spend ${rand(Math.abs(b.savings))} ${b.savings <= 0 ? "more" : "less"} than using your daily target every day.</p>`}
+    </section>
+    <section class="panel costs"><strong>Charges so far</strong>
+    ${rows.map(([label, v]) => `<div class="line"><span>${label}</span><b>${rand(v)}</b></div>`).join("")}
+    <h4>Water tariff · per kL</h4>
+    ${b.tiers.map((t, i) => `<div class="line"><span>${t.start}${b.tiers[i + 1] ? " – " + b.tiers[i + 1].start : "+"} kL</span><b>R${t.rate.toFixed(4).replace(/0{1,2}$/, "")}</b></div>`).join("")}
+    <p>Estimates use the rates you entered. Your municipality may apply other adjustments.</p></section>`;
+  }
+  historyRows() {
+    const h = this.data.timeline;
     return (
+      h?.events.filter(
+        (e) => e.end >= h.asOf - (this.windowDays || 30) * 86400,
+      ) || []
+    );
+  }
+  exportEvents() {
+    const rows = this.historyRows();
+    const iso = (n) => new Date(n * 1000).toISOString();
+    const header = [
+      "Event",
+      "Start UTC",
+      "Last observed UTC",
+      "Seconds",
+      "State",
+      "Flow litres",
+      "City notice",
+    ];
+    const csv = [
+      header,
+      ...rows.map((e) => [
+        e.reason,
+        iso(e.start),
+        iso(e.end),
+        e.end - e.start,
+        e.state,
+        e.litres,
+        e.notice,
+      ]),
+    ]
+      .map((row) =>
+        row
+          .map(
+            (v) =>
+              '"' +
+              String(v ?? "")
+                .replace(/^[=+@-]/, "'$&")
+                .replaceAll('"', '""') +
+              '"',
+          )
+          .join(","),
+      )
+      .join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    link.download = "water-watch-" + (this.windowDays || 30) + "-days.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  historyPanel() {
+    const h = this.data.timeline;
+    if (!h)
+      return '<div class="panel"><strong>Household history</strong><p>Enable pressure monitoring or leak watch under Water Watch ZA → Configure to start recording.</p></div>';
+    const days = this.windowDays || 30,
+      w = h.windows[days],
+      events = this.historyRows();
+    const dur = (s) => (s > 0 && s < 60 ? "<1m" : elapsed(s / 60));
+    const leaks = events.filter((e) => e.kind === "Leak");
+    return `<section class="panel reliability"><div class="line"><strong>Supply reliability</strong><small>Household</small></div>
+    <div class="chips periods">${[7, 30, 90].map((n) => `<button class="pill" aria-pressed="${days === n}" data-a="window:${n}">${n} days</button>`).join("")}</div>
+    <div class="big-reading">${w.reliability == null ? "—" : w.reliability.toFixed(2) + "%"} <small>without sustained low pressure</small></div>
+    <small>${dur(w.observed)} monitored · ${dur(w.low)} low · gaps excluded</small>
+    <div class="facts"><span><small>Pressure drops</small>${w.count}</span><span><small>Longest</small>${dur(w.longest)}</span><span><small>Average</small>${dur(w.average)}</span></div>
+    <small>${leaks.length} possible leaks · ${lit(leaks.reduce((n, e) => n + e.litres, 0))} estimated flow during flagged runs</small>
+    </section>
+    <section class="panel event-log"><div class="line"><strong>Event history</strong><button class="pill" data-a="csv" ${events.length ? "" : "disabled"}>Export CSV</button></div>
+    <small>City notices show overlap only. Times in SAST.</small>
+    ${
+      events.length
+        ? events
+            .slice(0, this.logLimit || 10)
+            .map(
+              (
+                e,
+              ) => `<div class="log-event">${icon(e.kind === "Leak" ? "drop" : "pulse")}<div><b>${esc(e.reason)}</b><small>${stampDate(e.start)} – ${e.state === "Active" ? "now" : stampDate(e.end)}</small>
+    <small>${esc(e.state)}${e.notice ? " · City notice #" + esc(e.notice) : ""}</small></div>
+    <div>${dur(e.end - e.start)}${e.litres != null ? `<small>${lit(e.litres)}</small>` : ""}</div></div>`,
+            )
+            .join("")
+        : "<p>No household events recorded in this period.</p>"
+    }
+    ${events.length > (this.logLimit || 10) ? '<button class="link" data-a="moreevents">Show more events</button>' : ""}
+    </section>`;
+  }
+  healthPanel() {
+    const checks = this.data.checks || [];
+    const issues = checks.filter((c) => c.error).length;
+    return `<div class="panel sensor-checks"><strong>Configuration health</strong>
+    <p>${issues ? issues + (issues === 1 ? " sensor warning" : " sensor warnings") : checks.length ? "All linked sensors reporting" : "No shared sensors configured"}</p>
+    ${checks.map((c) => `<div class="line entry"><span>${esc(c.name)}<small>${esc(c.entity)}</small></span><span>${esc(c.value)}<small class="${c.error ? "attention" : "good"}">${esc(c.error || "OK")}</small></span></div>`).join("")}
+    <small>Change shared sensors under Water Watch ZA → Configure.</small><button class="link" data-a="phone">Notifications and delivery times ${icon("arrow", 14)}</button></div>`;
+  }
+  home() {
+    const area = this.waterArea || "use";
+    const options = {
+      use: "Usage",
+      tanks: "Tanks",
+      costs: "Costs",
+      history: "History",
+    };
+    const menu = `<div class="chips home-menu" role="group" aria-label="My water sections">${Object.entries(
+      options,
+    )
+      .map(
+        ([k, label]) =>
+          `<button class="pill" data-a="water:${k}" aria-pressed="${area === k}">${label}</button>`,
+      )
+      .join("")}</div>`;
+    if (area !== "use")
+      return (
+        menu +
+        (area === "tanks"
+          ? this.tankPanel()
+          : area === "costs"
+            ? this.billingPanel()
+            : this.historyPanel())
+      );
+    return (
+      menu +
       this.household() +
       this.consumption() +
-      this.reserve() +
+      (this.data.reserves ? "" : this.reserve()) +
       `<div class="heading"><strong>Household sensors</strong></div><p>Choose your existing entities in the visual card editor. Readings stay in Home Assistant.</p><div class="dams">${Object.entries(
         sensors,
       )
@@ -1759,9 +2012,15 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       ...(this.follow ? [this.follow] : []),
     ]);
     const incidentKeys = ["overdue", "incident_resolved"];
-    const householdKeys = ["household", "recovery", "leak"].filter(
-      (k) => d.labels[k],
-    );
+    const householdKeys = [
+      "household",
+      "recovery",
+      "leak",
+      "tank_low",
+      "tank_critical",
+      "budget",
+      "preparedness",
+    ].filter((k) => d.labels[k]);
     const s = d.schedule || {};
     const time = (key, label) =>
       `<label>${label}<input type="time" name="${key}" value="${esc(s[key])}"></label>`;
@@ -1800,7 +2059,7 @@ ${localAlerts.map(choice).join("")}
 ${
   householdKeys.length
     ? `<h4>Household</h4>${householdKeys.map((k) => choice([k, d.labels[k]])).join("")}
-<small>Uses the monitors configured in Home Assistant.${d.labels.household && this.c.tank ? " Pressure alerts include this card’s tank level and available reserve estimate." : ""}</small>`
+<small>Uses the monitors configured in Home Assistant.${d.reserves ? " Shared tanks take priority for reserve estimates." : d.labels.household && this.c.tank ? " Pressure alerts include this card’s tank level and available reserve estimate." : ""}</small>`
     : ""
 }
 <h4>${d.city ? "Other local and city alerts" : "Provincial alerts"}</h4>
@@ -1816,7 +2075,8 @@ ${
         ? form
         : "<p>No eligible phone. Sign in to the Home Assistant Companion App with this account and enable notifications.</p>") +
       `<div class="actions">${Object.keys(d.phones).length ? '<button class="save" data-a="save">Save alerts</button>' : ""}${d.phone ? '<button data-a="off">Turn off all</button>' : ""}</div>`
-    : Object.entries(d.health)
+    : this.healthPanel() +
+      Object.entries(d.health)
         .map(
           ([k, v]) =>
             `<div class="line entry"><span>${sourceNames[k]}<small>Every ${k === "unplanned" ? v.minutes * 60 + " s" : v.minutes + " min"} · Last success ${date(v.last, true)}${v.retry ? " · Retry around " + date(v.retry, true) : ""}</small></span><span class="${v.ok ? "" : "amber"}">${v.ok ? "Online" : esc(v.error || "Waiting")}</span></div>`,
@@ -1888,7 +2148,7 @@ ${
     let title = this.c.title || "Water Watch";
     this.el.innerHTML = `<div class="shell">
 <header><img src="${root}icon.png" alt=""><div><b>${esc(title)} <em>ZA</em></b><small>${d.city ? "Cape Town" : esc(d.provinceName)} · South Africa</small></div>
-<button class="pill ${ok === health.length ? "" : "amber"}" data-a="feeds" aria-label="Data sources"><i></i>${ok}/${health.length} <span>sources</span></button>
+<button class="pill ${ok === health.length && !d.checks?.some((c) => c.error) ? "" : "amber"}" data-a="feeds" aria-label="Data sources"><i></i>${ok}/${health.length} <span>sources</span></button>
 <button class="bell ${d.phone && (d.following.length || d.events.length || d.schedule?.briefing || d.schedule?.lead) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
 ${
   this.c.compact && !this.expanded

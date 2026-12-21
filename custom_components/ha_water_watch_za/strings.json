@@ -10,49 +10,127 @@
         }
       },
       "settings": {
-        "title": "{region}",
-        "description": "{advice} Slower refresh settings reduce public service requests.",
+        "title": "{region} · Location and features",
+        "description": "{advice} Select the sections to configure. Leave existing features enabled to keep them. Reducing the tank count removes the last tanks. Card-only tanks stay on the dashboard.",
         "data": {
           "suburbs": "Watch suburbs",
           "radius": "Also include incidents within this many km of home",
           "rainfall": "Seven-day dam rainfall outlook",
           "marker": "Show approximate home on the map",
           "threshold": "Low storage alert below (%)",
-          "supply_pressure": "Monitor household pressure (optional)",
-          "supply_flow": "Household flow rate (optional)",
-          "low_bar": "Low pressure below (bar)",
-          "low_minutes": "Minutes of sustained low pressure",
-          "usage_meter": "Consumption meter (optional)",
-          "meter_total": "Meter reports a running total",
-          "daily_target": "Daily target in litres (0 disables)",
-          "leak_watch": "Detect unusual flow and possible leaks",
-          "leak_rate": "Minimum continuous flow (L/min)",
-          "leak_minutes": "Continuous flow duration (minutes)",
-          "night_minutes": "Overnight duration (minutes, midnight to 05:00 SAST)",
-          "spike_rate": "High flow for two minutes (L/min)",
-          "irrigation": "Pause leak detection during irrigation (optional)",
-          "planned": "Planned work refresh (minutes)",
-          "unplanned": "Unplanned incident refresh (seconds)",
-          "storage": "Cape Town dam refresh (minutes)",
-          "restriction": "Restriction refresh (minutes)",
-          "province": "DWS report refresh (minutes)"
+          "tank_count": "Shared tanks (0–12)",
+          "consumption": "Consumption and billing",
+          "supply": "Supply monitoring and leak watch",
+          "custom_refresh": "Edit data source refresh intervals"
         },
         "data_description": {
           "rainfall": "Optional Open-Meteo forecast for six public dam locations every six hours. Free for non-commercial use.",
           "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
           "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
           "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
-          "threshold": "Triggers when the selected region crosses below the threshold.",
+          "threshold": "Triggers when the selected region crosses below the threshold."
+        }
+      },
+      "reserve": {
+        "title": "Water storage",
+        "description": "Thresholds apply to each shared tank. Reserve estimates use your last seven complete days of consumption when available. Leave typical use at zero to wait for history.",
+        "data": {
+          "tank_low": "Low level (%)",
+          "tank_critical": "Critical level (%)",
+          "typical_use": "Fallback use (L/day)",
+          "emergency": "Emergency reserve to keep aside (L)"
+        }
+      },
+      "tank": {
+        "title": "Tank {index} of {count}",
+        "description": "Select a sensor reporting 0–100%. Include only tanks that can supply the household during an interruption.",
+        "data": {
+          "name": "Tank name",
+          "entity": "Level sensor",
+          "capacity": "Capacity in litres",
+          "included": "Include in outage planning"
+        }
+      },
+      "consumption": {
+        "title": "Consumption and targets",
+        "description": "Daily readings stay on this Home Assistant instance. Changing meter or meter type starts a new history.",
+        "data": {
+          "usage_meter": "Consumption meter",
+          "meter_total": "Meter reports a running total",
+          "daily_target": "Daily target in litres (0 disables)",
+          "costs": "Estimate municipal water costs"
+        },
+        "data_description": {
+          "usage_meter": "Choose a daily water meter that resets at midnight SAST, or enable running total below for a cumulative meter. Litres, kL and m³ are supported. History starts here and is stored locally."
+        }
+      },
+      "billing": {
+        "title": "Billing cycle and budget",
+        "description": "Use tax-inclusive rand amounts from your own tariff. Use one block for a flat rate. Day 29–31 moves to the last day of shorter months.",
+        "data": {
+          "billing_day": "Cycle starts on day",
+          "fixed_charge": "Fixed charges per cycle (R)",
+          "sewer_rate": "Sanitation per kL (R)",
+          "budget": "Cycle budget (R, 0 disables)",
+          "blocks": "Number of tariff blocks (1–12)"
+        }
+      },
+      "tier": {
+        "title": "Tariff block {index} of {count}",
+        "description": "{note} Only consumption in this block uses its rate. Enter zero for a free allowance. The last block has no upper limit.",
+        "data": {
+          "start": "Block begins at (kL)",
+          "rate": "Water rate per kL (R)"
+        }
+      },
+      "supply": {
+        "title": "Supply monitoring",
+        "description": "Pressure and leak detection can run independently.",
+        "data": {
+          "supply_pressure": "Monitor household pressure (optional)",
+          "supply_flow": "Household flow rate (optional)",
+          "low_bar": "Low pressure below (bar)",
+          "low_minutes": "Minutes of sustained low pressure",
+          "leak_watch": "Detect unusual flow and possible leaks",
+          "leak_rate": "Minimum continuous flow (L/min)",
+          "leak_minutes": "Continuous flow duration (minutes)",
+          "night_minutes": "Overnight duration (minutes, midnight to 05:00 SAST)",
+          "spike_rate": "High flow for two minutes (L/min)",
+          "irrigation": "Pause leak detection during irrigation (optional)"
+        },
+        "data_description": {
           "supply_pressure": "Select a mains pressure sensor for background monitoring and optional phone alerts. The household status is a shared sensor. Clear this field to disable pressure monitoring.",
           "supply_flow": "Select a flow rate sensor for pressure context or leak detection. Leak detection needs updates at least every five minutes.",
-          "usage_meter": "Choose a daily water meter that resets at midnight SAST, or enable running total below for a cumulative meter. Litres, kL and m³ are supported. History starts here and is stored locally.",
           "leak_watch": "Requires a flow rate sensor. Review the thresholds below for your plumbing. The alert is advisory and does not operate valves.",
           "irrigation": "Select a switch, binary sensor or valve. Detection pauses while active or unavailable. Consumption still counts.",
           "low_bar": "Adjust for your supply. Monitoring rearms 0.1 bar above this threshold."
         }
+      },
+      "sources": {
+        "title": "Data sources",
+        "description": "Slower refresh settings reduce requests to public services.",
+        "data": {
+          "planned": "Planned work refresh (minutes)",
+          "unplanned": "Unplanned incident refresh (seconds)",
+          "storage": "Cape Town dam refresh (minutes)",
+          "restriction": "Restriction refresh (minutes)",
+          "province": "DWS report refresh (minutes)"
+        }
+      },
+      "review": {
+        "title": "Diagnostics and notifications",
+        "description": "**{status}**\n\n{readings}\n\nReview units and unavailable sensors before saving. To set up private phone alerts, quiet hours and delivery times, open the bell on your dashboard after saving.",
+        "data": {
+          "action": "Finish setup"
+        }
       }
     },
     "error": {
+      "whole_number": "Enter a whole number.",
+      "tank_limit": "Critical level must be below the low level.",
+      "duplicate": "Select a different sensor for each tank.",
+      "tank_name": "Enter a name of 1 to 60 characters.",
+      "tier_order": "Each block must begin above the previous one.",
       "choose_area": "Select at least one suburb or enter a non-zero radius.",
       "need_flow": "Select a flow rate sensor for leak detection.",
       "spike_limit": "Choose a spike threshold above the continuous flow threshold."
@@ -65,55 +143,134 @@
     "step": {
       "init": {
         "title": "Choose coverage",
-        "description": "Choose Cape Town for municipal alerts and six main dams. Provincial views show the DWS weekly storage report. Household readings work in every region.",
+        "description": "Choose one section to edit or review all settings. Changing coverage opens the full wizard. Set up your own phone in the dashboard bell.",
         "data": {
-          "region": "Coverage"
+          "region": "Coverage",
+          "section": "Section"
         }
       },
       "settings": {
-        "title": "{region}",
-        "description": "{advice} Slower refresh settings reduce public service requests.",
+        "title": "{region} · Location and features",
+        "description": "{advice} Select the sections to configure. Leave existing features enabled to keep them. Reducing the tank count removes the last tanks. Card-only tanks stay on the dashboard.",
         "data": {
           "suburbs": "Watch suburbs",
           "radius": "Also include incidents within this many km of home",
           "rainfall": "Seven-day dam rainfall outlook",
           "marker": "Show approximate home on the map",
           "threshold": "Low storage alert below (%)",
-          "supply_pressure": "Monitor household pressure (optional)",
-          "supply_flow": "Household flow rate (optional)",
-          "low_bar": "Low pressure below (bar)",
-          "low_minutes": "Minutes of sustained low pressure",
-          "usage_meter": "Consumption meter (optional)",
-          "meter_total": "Meter reports a running total",
-          "daily_target": "Daily target in litres (0 disables)",
-          "leak_watch": "Detect unusual flow and possible leaks",
-          "leak_rate": "Minimum continuous flow (L/min)",
-          "leak_minutes": "Continuous flow duration (minutes)",
-          "night_minutes": "Overnight duration (minutes, midnight to 05:00 SAST)",
-          "spike_rate": "High flow for two minutes (L/min)",
-          "irrigation": "Pause leak detection during irrigation (optional)",
-          "planned": "Planned work refresh (minutes)",
-          "unplanned": "Unplanned incident refresh (seconds)",
-          "storage": "Cape Town dam refresh (minutes)",
-          "restriction": "Restriction refresh (minutes)",
-          "province": "DWS report refresh (minutes)"
+          "tank_count": "Shared tanks (0–12)",
+          "consumption": "Consumption and billing",
+          "supply": "Supply monitoring and leak watch",
+          "custom_refresh": "Edit data source refresh intervals"
         },
         "data_description": {
           "rainfall": "Optional Open-Meteo forecast for six public dam locations every six hours. Free for non-commercial use.",
           "marker": "Users who can read the overview sensor can see this marker. Coordinates are never sent to providers.",
           "radius": "Set to 0 for suburb matching only. Distances use estimated affected areas.",
           "suburbs": "Select multiple suburbs to include work, school or family. Review the suggested location.",
-          "threshold": "Triggers when the selected region crosses below the threshold.",
+          "threshold": "Triggers when the selected region crosses below the threshold."
+        }
+      },
+      "reserve": {
+        "title": "Water storage",
+        "description": "Thresholds apply to each shared tank. Reserve estimates use your last seven complete days of consumption when available. Leave typical use at zero to wait for history.",
+        "data": {
+          "tank_low": "Low level (%)",
+          "tank_critical": "Critical level (%)",
+          "typical_use": "Fallback use (L/day)",
+          "emergency": "Emergency reserve to keep aside (L)"
+        }
+      },
+      "tank": {
+        "title": "Tank {index} of {count}",
+        "description": "Select a sensor reporting 0–100%. Include only tanks that can supply the household during an interruption.",
+        "data": {
+          "name": "Tank name",
+          "entity": "Level sensor",
+          "capacity": "Capacity in litres",
+          "included": "Include in outage planning"
+        }
+      },
+      "consumption": {
+        "title": "Consumption and targets",
+        "description": "Daily readings stay on this Home Assistant instance. Changing meter or meter type starts a new history.",
+        "data": {
+          "usage_meter": "Consumption meter",
+          "meter_total": "Meter reports a running total",
+          "daily_target": "Daily target in litres (0 disables)",
+          "costs": "Estimate municipal water costs"
+        },
+        "data_description": {
+          "usage_meter": "Choose a daily water meter that resets at midnight SAST, or enable running total below for a cumulative meter. Litres, kL and m³ are supported. History starts here and is stored locally."
+        }
+      },
+      "billing": {
+        "title": "Billing cycle and budget",
+        "description": "Use tax-inclusive rand amounts from your own tariff. Use one block for a flat rate. Day 29–31 moves to the last day of shorter months.",
+        "data": {
+          "billing_day": "Cycle starts on day",
+          "fixed_charge": "Fixed charges per cycle (R)",
+          "sewer_rate": "Sanitation per kL (R)",
+          "budget": "Cycle budget (R, 0 disables)",
+          "blocks": "Number of tariff blocks (1–12)"
+        }
+      },
+      "tier": {
+        "title": "Tariff block {index} of {count}",
+        "description": "{note} Only consumption in this block uses its rate. Enter zero for a free allowance. The last block has no upper limit.",
+        "data": {
+          "start": "Block begins at (kL)",
+          "rate": "Water rate per kL (R)"
+        }
+      },
+      "supply": {
+        "title": "Supply monitoring",
+        "description": "Pressure and leak detection can run independently.",
+        "data": {
+          "supply_pressure": "Monitor household pressure (optional)",
+          "supply_flow": "Household flow rate (optional)",
+          "low_bar": "Low pressure below (bar)",
+          "low_minutes": "Minutes of sustained low pressure",
+          "leak_watch": "Detect unusual flow and possible leaks",
+          "leak_rate": "Minimum continuous flow (L/min)",
+          "leak_minutes": "Continuous flow duration (minutes)",
+          "night_minutes": "Overnight duration (minutes, midnight to 05:00 SAST)",
+          "spike_rate": "High flow for two minutes (L/min)",
+          "irrigation": "Pause leak detection during irrigation (optional)"
+        },
+        "data_description": {
           "supply_pressure": "Select a mains pressure sensor for background monitoring and optional phone alerts. The household status is a shared sensor. Clear this field to disable pressure monitoring.",
           "supply_flow": "Select a flow rate sensor for pressure context or leak detection. Leak detection needs updates at least every five minutes.",
-          "usage_meter": "Choose a daily water meter that resets at midnight SAST, or enable running total below for a cumulative meter. Litres, kL and m³ are supported. History starts here and is stored locally.",
           "leak_watch": "Requires a flow rate sensor. Review the thresholds below for your plumbing. The alert is advisory and does not operate valves.",
           "irrigation": "Select a switch, binary sensor or valve. Detection pauses while active or unavailable. Consumption still counts.",
           "low_bar": "Adjust for your supply. Monitoring rearms 0.1 bar above this threshold."
         }
+      },
+      "sources": {
+        "title": "Data sources",
+        "description": "Slower refresh settings reduce requests to public services.",
+        "data": {
+          "planned": "Planned work refresh (minutes)",
+          "unplanned": "Unplanned incident refresh (seconds)",
+          "storage": "Cape Town dam refresh (minutes)",
+          "restriction": "Restriction refresh (minutes)",
+          "province": "DWS report refresh (minutes)"
+        }
+      },
+      "review": {
+        "title": "Diagnostics and notifications",
+        "description": "**{status}**\n\n{readings}\n\nReview units and unavailable sensors before saving. To set up private phone alerts, quiet hours and delivery times, open the bell on your dashboard after saving.",
+        "data": {
+          "action": "Finish setup"
+        }
       }
     },
     "error": {
+      "whole_number": "Enter a whole number.",
+      "tank_limit": "Critical level must be below the low level.",
+      "duplicate": "Select a different sensor for each tank.",
+      "tank_name": "Enter a name of 1 to 60 characters.",
+      "tier_order": "Each block must begin above the previous one.",
       "choose_area": "Select at least one suburb or enter a non-zero radius.",
       "need_flow": "Select a flow rate sensor for leak detection.",
       "spike_limit": "Choose a spike threshold above the continuous flow threshold."
@@ -121,6 +278,9 @@
   },
   "device_automation": {
     "trigger_type": {
+      "tank_low": "Tank level low",
+      "tank_critical": "Tank level critical",
+      "budget": "Water budget reached",
       "recovery": "Household pressure recovered",
       "leak": "Possible household leak",
       "household": "Sustained low household pressure",

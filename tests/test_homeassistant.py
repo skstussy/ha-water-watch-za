@@ -76,7 +76,28 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
                 planned=60,
                 restriction=720,
             )
-        result = await entries.flow.async_configure(form["flow_id"], opts)
+        flow_id = form["flow_id"]
+
+        def take(keys):
+            return {k: opts.pop(k) for k in keys.split() if k in opts}
+
+        consumption = take("usage_meter daily_target")
+        supply = take(
+            "supply_pressure supply_flow leak_watch leak_minutes night_minutes low_bar low_minutes"
+        )
+        sources = take("storage unplanned planned restriction province")
+        result = await entries.flow.async_configure(
+            flow_id, dict(opts, consumption=monitor, supply=monitor, custom_refresh=True)
+        )
+        if monitor:
+            assert result["step_id"] == "consumption"
+            result = await entries.flow.async_configure(flow_id, consumption)
+            assert result["step_id"] == "supply"
+            result = await entries.flow.async_configure(flow_id, supply)
+        assert result["step_id"] == "sources"
+        result = await entries.flow.async_configure(flow_id, sources)
+        assert result["step_id"] == "review"
+        result = await entries.flow.async_configure(flow_id, {"action": "save"})
         entry = result["result"]
         await hass.async_block_till_done(wait_background_tasks=True)
         assert entry.state == ConfigEntryState.LOADED
@@ -292,4 +313,148 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
             assert not (await client.receive_json())["success"]
         options = await entries.options.async_init(entry.entry_id)
         assert options["type"] == FlowResultType.FORM
+        assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_wizard_storage_budget_and_preparedness(hass, hass_ws_client, hass_admin_user):
+    from types import SimpleNamespace
+
+    from custom_components.ha_water_watch_za.analytics import SAST
+    from custom_components.ha_water_watch_za.notifications import household_details
+
+    async def read(self, source, options, point):
+        if source in ("planned", "unplanned", "history"):
+            return []
+        if source == "restriction":
+            return {"level": "Test"}
+        return {"date": "2026-12-12", "percent": 61, "dams": []}
+
+    phone = MockConfigEntry(
+        domain="mobile_app", data={"device_name": "Phone", "user_id": hass_admin_user.id}
+    )
+    phone.add_to_hass(hass)
+    received = []
+
+    async def collect(call):
+        received.append(call.data)
+
+    hass.services.async_register("notify", "mobile_app_phone", collect)
+
+    def state(name, value, unit="%"):
+        hass.states.async_set("sensor." + name, str(value), {"unit_of_measurement": unit})
+
+    state("main", 80)
+    state("backup", 50, "kg")
+    state("daily", 100, "L")
+    package = "custom_components." + DOMAIN
+    entries = hass.config_entries
+    with (
+        patch(package + ".providers.Client.read", read),
+        patch(package + ".providers.Client.get", return_value={"features": []}),
+    ):
+        flow = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+
+        async def submit(**kw):
+            return await entries.flow.async_configure(flow["flow_id"], kw)
+
+        await submit(region="CPT")
+        await submit(suburbs=["KENRIDGE"], tank_count=2, consumption=True)
+        assert "tank_critical" in (await submit(tank_low=5, tank_critical=10))["errors"]
+        await submit(typical_use=480, emergency=100)
+        await submit(name="Primary", entity="sensor.main", capacity=1000)
+        assert "entity" in (await submit(entity="sensor.main"))["errors"]
+        await submit(name="Garden", entity="sensor.backup", capacity=2000, included=False)
+        await submit(usage_meter="sensor.daily", costs=True)
+        assert (await submit(blocks=2.1))["errors"]["blocks"] == "whole_number"
+        await submit(billing_day=datetime.now(SAST).day, blocks=3, budget=20)
+        await submit(rate=0)
+        await submit(start=1, rate=10)
+        assert "start" in (await submit(start=1, rate=20))["errors"]
+        review = await submit(start=2, rate=20)
+        assert "Expected %" in review["description_placeholders"]["readings"]
+        state("backup", 50)
+        assert "Ready" in (await submit(action="refresh"))["description_placeholders"]["status"]
+        entry = (await submit(action="save"))["result"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        rt = entry.runtime_data
+        assert rt.value("combined_storage") == 1800
+        assert rt.value("cycle_cost") == 0
+        assert rt.supports("preparedness")
+        assert len(rt.options["tanks"]) == 2
+        now = datetime.now(UTC)
+        restricted = SimpleNamespace(permissions=SimpleNamespace(check_entity=lambda *a: False))
+        limited = household_details(restricted, rt, now)
+        assert not any(limited.values())
+        client = await hass_ws_client(hass)
+        await client.send_json(
+            {
+                "id": 1,
+                "type": DOMAIN + "/dashboard",
+                "action": "save",
+                "phone": phone.entry_id,
+                "events": ["tank_low", "tank_critical", "budget", "day", "preparedness"],
+            }
+        )
+        response = await client.receive_json()
+        assert response["success"], response
+        data = response["result"]
+        assert data["reserves"]["available"] == 800
+        assert data["reserves"]["days"] == 1.5
+        assert data["billing"]["complete"]
+        state("main", 20)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert "Tank level low" in received[-1]["title"]
+        state("main", 5)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert "Tank level critical" in received[-1]["title"]
+        state("daily", 3000, "L")
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert rt.value("cycle_cost") == 30
+        assert "budget" in received[-1]["title"]
+        assert len(received) == 3
+        row = dict(
+            id=1001,
+            title="Valve replacement",
+            status="Scheduled",
+            area="Kenridge",
+            planned=True,
+            closed=False,
+            local=True,
+            start=(now + timedelta(hours=24)).isoformat(),
+            end=(now + timedelta(hours=36)).isoformat(),
+        )
+        rt.feeds["planned"].async_set_updated_data([row])
+        rt.tick(now + timedelta(seconds=1))
+        rt.tick(now + timedelta(seconds=31))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(received) == 4
+        assert "Short by 290 L" in received[-1]["message"]
+        opts = await entries.options.async_init(entry.entry_id)
+
+        async def configure(**kw):
+            return await entries.options.async_configure(opts["flow_id"], kw)
+
+        await configure(region="CPT")
+        await configure(suburbs=["KENRIDGE"])
+        await configure()
+        await configure(entity="sensor.main")
+        await configure(entity="sensor.backup")
+        await configure(usage_meter="sensor.daily")
+        await configure()
+        await configure(rate=0)
+        await configure(start=1, rate=10)
+        await configure(start=2, rate=20)
+        assert (await configure(action="save"))["type"] == FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.options["tanks"] == entry.data["tanks"]
+        assert entry.options["tiers"] == entry.data["tiers"]
+        opts = await entries.options.async_init(entry.entry_id)
+        assert (await configure(region="CPT", section="reserve"))["step_id"] == "reserve"
+        assert (await configure(tank_low=30))["step_id"] == "review"
+        await configure(action="save")
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.options["tank_low"] == 30 and entry.options["tiers"] == entry.data["tiers"]
+        assert entry.runtime_data.value("cycle_cost") == 30
+        assert len(received) == 4
         assert await entries.async_unload(entry.entry_id)
