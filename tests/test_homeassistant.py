@@ -458,3 +458,145 @@ async def test_wizard_storage_budget_and_preparedness(hass, hass_ws_client, hass
         assert entry.runtime_data.value("cycle_cost") == 30
         assert len(received) == 4
         assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_locations_calendar_and_private_logs(hass, hass_ws_client, hass_admin_user):
+    now = datetime.now(UTC)
+    empty = dict(latest=now.isoformat(), rows=[])
+
+    async def read(self, source, options, point):
+        if source in ("planned", "unplanned", "history"):
+            return []
+        if source == "TSH":
+            return empty
+        if source == "restriction":
+            return {"level": "Test"}
+        return {"date": "2026-12-12", "percent": 61, "dams": []}
+
+    phone = MockConfigEntry(
+        domain="mobile_app", data={"device_name": "Phone", "user_id": hass_admin_user.id}
+    )
+    phone.add_to_hass(hass)
+    received = []
+
+    async def collect(call):
+        received.append(call.data)
+
+    hass.services.async_register("notify", "mobile_app_phone", collect)
+    package = "custom_components." + DOMAIN
+    hass.states.async_set("sensor.tank", "40", {"unit_of_measurement": "%"})
+    entries = hass.config_entries
+    with (
+        patch(package + ".providers.Client.read", read),
+        patch(package + ".providers.Client.get", return_value={"features": []}),
+    ):
+        flow = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+
+        async def submit(**kw):
+            return await entries.flow.async_configure(flow["flow_id"], kw)
+
+        await submit(region="CPT")
+        await submit(suburbs=["KENRIDGE"], watch=True, tank_count=1)
+        await submit(typical_use=480)
+        await submit(entity="sensor.tank", capacity=1000)
+        assert (await submit(place_count=2, calendar_reserve=True))["step_id"] == "place"
+        assert (
+            "radius"
+            in (await submit(name="Work", city="TSH", areas="Newlands", radius=1))["errors"]
+        )
+        await submit(
+            name="Work",
+            city="TSH",
+            areas="Newlands",
+            pin={"latitude": -25.8, "longitude": 28.2},
+            marker=True,
+        )
+        await submit(name="Family", city="CPT", areas="Durbanville")
+        entry = (await submit(action="save"))["result"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        rt = entry.runtime_data
+        work, family = entry.data["places"]
+        client = await hass_ws_client(hass)
+
+        async def dashboard(i, **kw):
+            await client.send_json({"type": DOMAIN + "/dashboard", "id": i, **kw})
+            return await client.receive_json()
+
+        result = (await dashboard(1))["result"]
+        assert len(result["places"]) == 2 and result["places"][0]["point"] == [28.2, -25.8]
+        assert result["places"][1]["point"] is None
+        assert not (await dashboard(2, action="save", places=["fake"], phone=phone.entry_id))[
+            "success"
+        ]
+        assert (await dashboard(3, action="save", places=[work["key"]], phone=phone.entry_id))[
+            "success"
+        ]
+        result = await dashboard(4, action="log_start", place=work["key"])
+        assert result["result"]["manual"][0]["end"] is None
+        assert not (await dashboard(5, action="log_start", place=work["key"]))["success"]
+        assert (await dashboard(6, action="log_end", place=work["key"]))["result"]["manual"][0][
+            "end"
+        ]
+        assert (await dashboard(7, action="off"))["result"]["manual"]
+        await dashboard(8, action="save", places=[work["key"]], phone=phone.entry_id)
+        row = dict(
+            id=105,
+            title="Service work",
+            area="Kenridge",
+            planned=True,
+            start=(now + timedelta(hours=5)).isoformat(),
+            end=(now + timedelta(hours=9)).isoformat(),
+            closed=False,
+            status="Scheduled",
+            local=True,
+            detail="Work",
+        )
+        event = dict(
+            row, id="event1", published=now.isoformat(), area="Newlands", place=work["key"]
+        )
+        rt.feeds["TSH"].async_set_updated_data(dict(empty, rows=[event]))
+        rt.feeds["planned"].async_set_updated_data(
+            [row, dict(row, id=106, local=False, places=[family["key"]], area="Durbanville")]
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(received) == 1 and "Work" in received[0]["title"]
+        registry = er.async_get(hass)
+
+        def calendar(key):
+            return registry.async_get_entity_id("calendar", DOMAIN, "maintenance_" + key)
+
+        home = calendar("home")
+        office = calendar(work["key"])
+        other = calendar(family["key"])
+        assert home and office and other
+        assert "Estimated use 80 L" in hass.states.get(home).attributes["description"]
+        assert hass.states.get(office).attributes["location"] == "Newlands"
+        assert "reserve" not in hass.states.get(office).attributes["description"]
+        assert hass.states.get(other).attributes["location"] == "Durbanville"
+
+        async def query(start, end):
+            result = await hass.services.async_call(
+                "calendar",
+                "get_events",
+                {
+                    "entity_id": home,
+                    "start_date_time": start.isoformat(),
+                    "end_date_time": end.isoformat(),
+                },
+                blocking=True,
+                return_response=True,
+            )
+            return result[home]["events"]
+
+        assert len(await query(now, now + timedelta(days=1))) == 1
+        assert not await query(now, now + timedelta(hours=5))
+        rt.feeds["planned"].async_set_updated_data(
+            [dict(row, end=(now + timedelta(hours=12)).isoformat())]
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert "Estimated use 140 L" in hass.states.get(home).attributes["description"]
+        rt.feeds["planned"].async_set_updated_data([dict(row, closed=True)])
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert not await query(now, now + timedelta(days=1))
+        assert await entries.async_unload(entry.entry_id)

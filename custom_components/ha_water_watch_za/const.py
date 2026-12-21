@@ -52,6 +52,7 @@ CITY = "https://service-alerts.cct-datascience.xyz/v1.3/service-alerts/current/"
 DAMS = "https://www.waterdashboard.co.za/api/v1/"
 DWS = "https://www.dws.gov.za/Hydrology/Weekly/ProvinceWeek.aspx?region="
 SENSORS = {
+    "assessment": ("Supply assessment", "water-check"),
     "combined_storage": ("Combined tank storage", "storage-tank"),
     "cycle_cost": ("Estimated cycle cost", "cash"),
     "daily_consumption": ("Daily consumption", "water"),

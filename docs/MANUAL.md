@@ -26,6 +26,51 @@ The home marker starts off. Enabling it shares your approximate position with pe
 
 Set the low storage threshold, initially 50%. For Cape Town this tracks combined city storage. In a provincial profile it tracks provincial storage. Changing settings reloads the entry and starts a new alert baseline. Review your subscriptions after changing coverage.
 
+## Watch multiple locations
+
+Open **Settings → Devices & services → Water Watch ZA → Configure**. Keep your primary region and select **Watch locations and calendars**. During first setup choose **Set up watch locations and maintenance calendars**. Add up to eight places. Your primary region still determines dam coverage and household monitoring.
+
+1. Give the location a distinct name and confirm the suggested municipality. Suggestions use your main profile and approximate Home Assistant position. Choose another city for a remote property.
+2. Enter up to 20 comma-separated suburb or reservoir names. For Cape Town, use official suburb names. You can also choose a map position and a radius of up to 50 km for Cape Town notice boundaries. Other municipalities publish text without reliable boundaries, so only area names are matched.
+3. To show a numbered map pin, enable **Show this pin to dashboard users**. Only use this for places you are comfortable sharing. Location names, area names and alerts are shared with people who can read the dashboard. Pin visibility starts off. Map positions and area names are not sent to bulletin providers.
+4. Tap **Show map** in **Watch locations**. Numbered buttons and pins open the corresponding location under **Outages**. Nearby pins may be offset with a line to their approximate position.
+5. In the dashboard bell, select a phone, tick the locations to follow and save. Each account has its own selection and quiet hours. Checks start with a silent baseline. A new match or changed report can then generate a notification. Recheck subscriptions after changing a location’s name, area, municipality or position. Those changes create a new location identity, with a new calendar and log. Reducing the count removes places from the end of the list.
+
+Tshwane, eThekwini, Johannesburg Water and Nelson Mandela Bay use dated municipal bulletins. Check publication dates and open the original for details. **Older bulletins** means the newest relevant post found is over seven days old. **Unavailable** means the latest check failed. **Official link** opens the municipality directly. Neither missing posts nor a closed notice can confirm that your taps have water. See [source limitations](SOURCES.md#municipal-coverage-outside-cape-town).
+
+<img src="places.png" width="340" alt="Office water bulletin and numbered locations on the national map">
+
+## Use maintenance calendars
+
+Open **Calendar** in Home Assistant. Look for **Water maintenance** for the primary Cape Town profile and a named maintenance calendar for each monitored location with an automatic source. Calendars are read-only. Use these entities in a Calendar dashboard card or a calendar-triggered automation.
+
+Only matching scheduled work with usable start and end times appears. An updated time changes the event, and closure removes it. For text bulletins the parser requires one explicit date and one unambiguous same-day time range. An unrelated or unlinked update can still change the details. Check the municipal notice before acting. Ekurhuleni is link-only.
+
+**Share home reserve estimates with calendar readers** adds projected use and storage information to the primary Cape Town calendar when available. This is off by default. Anyone who can read that calendar can see these figures. Extra properties never use your home’s tanks.
+
+## Use the outage centre
+
+**Outages** replaces Maintenance, keeping the same dashboard setting. The main Cape Town view lists open incidents, planned work and recent local closures. Select **Show citywide** to expand the open lists. Choose a watch location for its own notices. Select **Timeline** for dated notices, logged interruptions and household events. **Reliability** shows the household pressure and leak history when enabled.
+
+Select **Log interruption** when an outage begins and **Mark restored** when supply returns. These actions create a private log under your Home Assistant account, separate from municipal reports and sensor statistics. One interruption can be open per location. The timeline shows up to 300 recent entries from the past 90 days plus ongoing entries. Alerts and public reports stay unchanged.
+
+<img src="outages.png" width="340" alt="Outage centre showing a private log, current notices and recent closures">
+
+## Understand supply assessments
+
+The **Supply assessment** sensor and overview explain the household reading alongside the local Cape Town notice context. A municipal notice cannot identify the cause of a pressure drop.
+
+| Assessment | Evidence |
+| --- | --- |
+| Normal | The monitored pressure is within the configured range. A notice can still be open. |
+| Scheduled | Local planned work is reported, with no active local unplanned incident or pressure warning. |
+| Degraded | Pressure is being checked, or it is low with positive flow. |
+| Possible outage | Pressure stayed low and positive flow could not be confirmed. Check plumbing, pump and sensors. |
+| Recovering | Pressure is back above the recovery threshold and the confirmation timer is running. |
+| Unknown | Current household evidence is insufficient. |
+
+In **Configure → Supply monitoring**, set **Minutes of stable pressure before recovery**. Zero retains immediate recovery. With a positive value, pressure must stay at least 0.1 bar above the configured threshold for the chosen time. A renewed drop or missing reading interrupts confirmation. The household timeline records a matching City estimate when available and the time Home Assistant confirmed recovery separately.
+
 ## Read the dashboard
 
 <img src="mobile.png" width="340" alt="Example phone layout showing simulated water notices">
@@ -38,7 +83,7 @@ For a large desktop view, set the section width to **Double** and use the card's
 
 Under **Edit card → Theme**, **Home Assistant (default)** follows your dashboard colours, including light and dark mode. This also applies to existing cards without a theme setting. Choose **Midnight** to keep the original dark blue design on that card. In YAML, use `theme: midnight` or `theme: ha`.
 
-Open **Layout and visibility** below the form. Tick the tabs, overview sections and statistics you want, then use the arrows to reorder them. If you hide your opening tab, the first available tab opens. A single tab needs no navigation bar. The coverage profile determines which items have data. For example, planned work only appears for Cape Town. These settings affect this card only.
+Open **Layout and visibility** below the form. Tick the tabs, overview sections and statistics you want, then use the arrows to reorder them. If you hide your opening tab, the first available tab opens. A single tab needs no navigation bar. The coverage profile determines which items have data. The primary Cape Town profile includes dedicated local incident and maintenance views. These settings affect this card only.
 
 **Prioritise active incidents and low pressure** is on by default. Active local unplanned notices, possible leaks and pressure warnings move ahead of the dam reading. Scheduled work alone leaves the usual order in place. Hidden sections stay hidden. Turn off prioritisation to keep your chosen order.
 
@@ -46,7 +91,7 @@ Open **Layout and visibility** below the form. Tick the tabs, overview sections 
 | --- | --- |
 | Overview | Check storage and report date. A change of +2 pp means an increase of two percentage points from last year. Cape Town shows up to three open local notices. Select the Western Cape row for the wider report. |
 | Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Red clocks mark overdue incidents, amber marks other incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
-| Maintenance | Compare scheduled starts and estimated ends. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
+| Outages | Compare open incidents, scheduled work, closures and household history. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
 | Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
 | My water | Switch between **Usage**, **Tanks**, **Costs** and **History**. The visual card editor can display extra sensors, including a leak detector where on means wet. To collect history or receive alerts, configure shared sensors in the integration. |
 
@@ -76,7 +121,7 @@ Tap **Dams**, **Incidents**, **Planned** or **Home** above the map. A check mark
 
 To save a default, edit the dashboard card and choose **Cape Town opening map** and **Map layers hidden on opening**. Save the card. For an incidents view, choose **City close-up** and hide **Dams** and **Planned work**. For a reservoir view, choose **Western Cape** and hide **Incidents** and **Planned work**. You can use two copies of the card with different defaults on the same dashboard. Set **Opening view** to **Live map** to open directly on the map.
 
-Every profile has a map. Provincial maps show the selected report's dams and a selectable index below it. Zoom to reveal more labels. Municipal event tracking and Maintenance are available for Cape Town only. The Gauteng, Eastern Cape and KwaZulu-Natal overviews link to official municipal pages. The card uses published notices. Service areas are approximate and crews may update forecasts late. A forecast that has passed stays visible until the provider closes or removes the notice.
+Every profile has a map. Provincial maps show the selected report's dams and a selectable index below it. Zoom to reveal more labels. Cape Town has mapped municipal incident boundaries. Other supported cities use text bulletins in Watch locations. The Gauteng, Eastern Cape and KwaZulu-Natal overviews link to official municipal pages. The card uses published notices. Service areas are approximate and crews may update forecasts late. A forecast that has passed stays visible until the provider closes or removes the notice.
 
 ## Local supply status and history
 
@@ -197,7 +242,7 @@ Open the bell, choose your phone and expand **Delivery schedule · SAST**. Each 
 - **Daily briefing** sends a summary at your chosen time. Depending on coverage and sensor access, this includes storage, local notices, upcoming work, yesterday’s water use and household warnings.
 - **Extra reminder** gives advance notice of local or followed Cape Town maintenance. Enter 1 to 10,080 minutes. For example, 120 gives two hours’ notice. Matching one-hour and 24-hour reminders are combined.
 - **Quiet hours** can span midnight. Enter both times or leave both blank. Messages due during quiet hours are skipped, including briefings. You can allow low pressure and leak warnings through. Test notifications still work.
-- With pressure monitoring enabled, select **Household pressure recovered** to hear when pressure returns to at least 0.1 bar above the threshold after a sustained drop.
+- With pressure monitoring enabled, select **Household pressure recovered** to hear when pressure stays at least 0.1 bar above the threshold for your configured confirmation period after a sustained drop.
 
 ### Incident alerts for your areas
 
@@ -237,6 +282,7 @@ Tap the source count next to the bell for the last successful checks, polling in
 | DWS weekly report | 24 hours | 6–48 hours |
 | Optional rain forecast | 6 hours | Fixed when enabled |
 | City history | 24 hours | Fixed |
+| Additional municipal bulletins | 1 hour | Per enabled provider. eThekwini reads the index and up to four articles. |
 
 The defaults schedule about 412 unplanned and 24 planned requests per day across the whole installation. For fewer checks, choose 420 seconds and 120 minutes, about 218 requests a day combined. Other providers have separate schedules. Adding cards and phones does not add provider requests.
 
@@ -248,4 +294,4 @@ Counts include attempts in the last 24 hours since Core started, grouped by host
 - **No nearby notices** — Compare **Show citywide**, check the source count and review suburb names. Missing or approximate locations can cause a missed match.
 - **Report unavailable** — Check its source directly. The integration rejects Cape Town summaries older than seven days and DWS reports older than sixteen days. A successful check and the date of the reading are separate.
 - **Updates** — Download the new version in HACS, restart Core and refresh the dashboard. For manual installs replace the integration folder from the new release first.
-- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences, incident log, consumption history, local provincial reports, tank data and household history.
+- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences, incident log, consumption history, local provincial reports, tank data, private interruption logs and household history.

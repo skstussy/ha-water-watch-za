@@ -2025,3 +2025,157 @@ main > .hero + .hero {
     right: -6%;
   }
 }
+
+.assessment {
+  --signal: var(--mute);
+  border-left: 4px solid var(--signal);
+  margin: 10px 0;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--signal) 9%, var(--plate)),
+    var(--plate)
+  );
+}
+.assessment.normal {
+  --signal: #19b59c;
+}
+.assessment.degraded {
+  --signal: #e69834;
+}
+.assessment.outage {
+  --signal: #ef5569;
+}
+.assessment.scheduled {
+  --signal: #4596ea;
+}
+.assessment.recovering {
+  --signal: #a380e8;
+}
+.assessment .status-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 640;
+}
+.assessment .status-title i {
+  background: var(--signal);
+  width: 10px;
+  height: 10px;
+  border-radius: 100%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 14%, transparent);
+}
+.assessment b {
+  display: block;
+  margin: 6px 0;
+}
+.snapshot {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 7px;
+  margin: 10px 0;
+}
+.snapshot button {
+  flex-direction: column;
+  align-items: start;
+  gap: 2px;
+  background: var(--plate);
+  border: 1px solid var(--edge);
+  padding: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.snapshot b {
+  font-size: clamp(15px, 3.3cqw, 21px);
+  letter-spacing: -0.5px;
+}
+.snapshot button:hover,
+.watch-row:hover,
+.watch-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--aqua) 10%, var(--plate));
+}
+.watch-list,
+.chronology,
+.log-controls,
+.bulletins {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.watch-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto 15px;
+  text-align: left;
+  width: 100%;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+}
+.watch-row i {
+  border-radius: 50%;
+  font: 600 12px/24px system-ui;
+  color: white;
+  text-align: center;
+}
+.watch-row span:nth-child(3) {
+  color: var(--aqua);
+  font-size: 12px;
+}
+.watch-map {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  max-height: 330px;
+  background: #092136;
+}
+.watch-map g {
+  cursor: pointer;
+}
+.bulletins article {
+  border-top: 1px solid var(--edge);
+  margin-top: 12px;
+  padding: 12px 0;
+}
+.bulletins a {
+  font-size: 13px;
+  color: var(--aqua);
+}
+.chron {
+  position: relative;
+  border-left: 1px solid var(--edge);
+  margin: 10px 0 0 6px;
+  padding: 0 0 8px 16px;
+}
+.chron:before {
+  position: absolute;
+  left: -5px;
+  top: 4px;
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--aqua);
+}
+.chron b {
+  display: block;
+  margin: 3px 0;
+}
+.log-controls button {
+  flex: none;
+}
+@container (max-width:410px) {
+  .snapshot button {
+    padding: 9px 6px;
+  }
+  .snapshot small {
+    font-size: 11px;
+  }
+  .watch-row {
+    gap: 6px;
+  }
+  .assessment .line {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+}

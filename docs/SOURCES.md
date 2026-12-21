@@ -47,6 +47,18 @@ The same dam name and river can appear under multiple station codes. The integra
 
 ### Municipal coverage outside Cape Town
 
-The Gauteng, Eastern Cape and KwaZulu-Natal profiles link to [Johannesburg Water](https://www.johannesburgwater.co.za/daily-water-notices/), [Tshwane](https://www.tshwane.gov.za/?cat=60), [Nelson Mandela Bay](https://www.nelsonmandelabay.gov.za/alerts) and [eThekwini](https://www.durban.gov.za/pages/government/media) where relevant. These pages vary in format and freshness. They open only on request. Water Watch does not infer a live municipal supply state from these pages.
+Extra locations use official public sources. The same hourly fetch serves all locations using that source. Names, areas and coordinates are matched on the Home Assistant host. The app sends no user location in its bulletin requests.
+
+| Municipality | Coverage and limits |
+| --- | --- |
+| [Tshwane](https://www.tshwane.gov.za/?cat=60) | Up to 50 water-related posts in the service interruptions category, via the public WordPress interface. |
+| [eThekwini](https://www.durban.gov.za/pages/government/media) | Reads the media index and up to four recent water-related statements. Publication dates use the site's month/day/year format. |
+| [Johannesburg Water](https://www.johannesburgwater.co.za/daily-water-notices/) | Searches up to 20 public WordPress water posts. Daily image-only updates and attachments are outside the text search. |
+| [Nelson Mandela Bay](https://www.nelsonmandelabay.gov.za/alerts) | Reads dated alert text on the municipal alerts page. Old entries can still carry a current label. |
+| [Ekurhuleni](https://www.ekurhuleni.gov.za/category/press-releases/service-delivery-interruptions/) | Official link only. Automatic retrieval could not be verified over a trusted HTTPS connection during development. |
+
+For the first four sources, the integration looks for water-related headlines and matches complete area names in the headline or body. It can miss spelling variants and image-only updates. A mention can include an area outside the interruption. Read the original before making plans.
+
+Untimed bulletins drop out after seven days. A dated schedule may remain until its stated end. Only a single explicit date and a single same-day time range in a planned or scheduled bulletin are eligible for the calendar. Ambiguous, overnight and postponed schedules stay out. A new statement may supersede an earlier one without a common reference. A successful check means the page could be read. It cannot establish uninterrupted supply.
 
 See [refresh and service health](MANUAL.md#refresh-settings-and-service-health) for request intervals and backoff. The MIT licence applies to the project code. External data remains subject to its publishers' terms.

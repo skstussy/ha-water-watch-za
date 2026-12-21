@@ -7,8 +7,9 @@ from pathlib import Path
 
 from .analytics import SAST, LeakWatch, Meter
 from .const import DOMAIN, INTERVALS, NAME, PROVINCES
-from .household import SupplyMonitor, local_context
+from .household import SupplyMonitor, assess, local_context
 from .model import Transitions, instant
+from .municipal import ENDPOINTS, place_changes, places_view
 from .outlook import outlook
 from .planning import Reserves, bill
 from .providers import Client, Down
@@ -38,7 +39,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.6.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.7.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -61,6 +62,7 @@ class Runtime:
         self.revision = 0
         self.log = {}
         self.last_test = {}
+        self.place_samples = {}
         self.analytics = {}
         self.projections = {}
         self.meter = None
@@ -75,6 +77,8 @@ class Runtime:
         self.monitor = SupplyMonitor(self.options) if self.options.get("supply_pressure") else None
 
     def supports(self, kind):
+        if kind == "place":
+            return bool(self.options.get("places"))
         if kind == "budget":
             return bool(self.meter and self.options.get("tiers") and self.options.get("budget"))
         if kind in ("tank_low", "tank_critical"):
@@ -92,6 +96,13 @@ class Runtime:
         return c.data if c and c.last_update_success else None
 
     def value(self, key):
+        if key == "assessment":
+            return assess(
+                self.monitor,
+                self.get("unplanned") if self.city else None,
+                self.get("planned") if self.city else None,
+                datetime.now(UTC),
+            )["label"]
         if key == "combined_storage":
             return (
                 sum(r["litres"] for r in self.reserves.rows)
@@ -141,6 +152,7 @@ class Runtime:
         province = "WC" if self.city else self.options["region"]
         return {
             "city": self.city,
+            "places": places_view(self, datetime.now(UTC)),
             "outages": summary(self.log, datetime.now(UTC)) if self.city else None,
             "supply": self.value("supply") if self.city else None,
             "sites": RESERVOIRS if self.city else {},
@@ -156,6 +168,7 @@ class Runtime:
                 if src == "history" and self.get(src) is not None
                 else self.get(src)
                 for src in self.feeds
+                if src not in ENDPOINTS and (self.city or src not in ("planned", "unplanned"))
             },
             "usage": self.hass.data[DOMAIN].usage(),
             "health": {
@@ -257,6 +270,10 @@ class Runtime:
                 observe(self.log, data, now, self.feeds[src].update_interval.total_seconds())
                 events.extend(overdue_events(self.log, data, now, baseline=baseline))
             self.journal.async_delay_save(lambda: self.log, 3)
+        if src in ENDPOINTS or src in ("planned", "unplanned"):
+            if not self.city:
+                events = []
+            events.extend(place_changes(self, src, now))
         self.dispatch(events)
         self.revision += 1
         async_dispatcher_send(self.hass, DOMAIN + "_updated")
@@ -280,7 +297,17 @@ class Runtime:
                 event["context"] = local_context(self.get("unplanned"), now)
             self.dispatch([("household", event)])
         elif was_alerted and not monitor.alerted:
-            self.dispatch([("recovery", {"bar": round(monitor.previous, 2)})])
+            self.dispatch(
+                [
+                    (
+                        "recovery",
+                        {
+                            "bar": round(monitor.previous, 2),
+                            "stable": monitor.stable.total_seconds() / 60,
+                        },
+                    )
+                ]
+            )
         if previous != monitor.status:
             self.revision += 1
             async_dispatcher_send(self.hass, DOMAIN + "_updated")
@@ -340,13 +367,13 @@ class Runtime:
         self.check_usage(now, tick=True)
         schedule(self.hass, self, now)
         # The existing minute clock runs independently of the planned-work feed.
-        if rows := self.get("unplanned"):
+        if self.city and (rows := self.get("unplanned")):
             if events := overdue_events(self.log, rows, now):
                 self.journal.async_delay_save(lambda: self.log, 3)
                 self.dispatch(events)
-        if self.get("planned") is not None:
+        if self.city and self.get("planned") is not None:
             self.dispatch(self.events.reminders(now))
-            async_dispatcher_send(self.hass, DOMAIN + "_clock")
+        async_dispatcher_send(self.hass, DOMAIN + "_clock")
 
 
 async def async_setup_entry(hass, entry):
@@ -361,6 +388,10 @@ async def async_setup_entry(hass, entry):
     runtime = entry.runtime_data = Runtime(hass, entry)
     sources = list(INTERVALS) + ["history"] if runtime.city else ["province"]
 
+    codes = {p["city"] for p in runtime.options.get("places", [])}
+    sources.extend(sorted(codes.intersection(ENDPOINTS)))
+    if not runtime.city and "CPT" in codes:
+        sources.extend(["planned", "unplanned"])
     runtime.analytics_store = Store(hass, 1, DOMAIN + ".analytics")
     runtime.analytics = await runtime.analytics_store.async_load() or {}
     if runtime.options.get("tanks"):
@@ -393,6 +424,8 @@ async def async_setup_entry(hass, entry):
 
     for src in sources:
         default, minimum, *_ = INTERVALS.get(src, (360, 360) if src == "rain" else (1440, 1440))
+        if src in ENDPOINTS:
+            default = minimum = 60
         interval = max(minimum, runtime.options.get(src, default))
         coord = runtime.feeds[src] = DataUpdateCoordinator(
             hass,
@@ -405,7 +438,9 @@ async def async_setup_entry(hass, entry):
             else timedelta(minutes=interval),
         )
         entry.async_on_unload(coord.async_add_listener(partial(on_change, src)))
-    await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "binary_sensor"])
+    await hass.config_entries.async_forward_entry_setups(
+        entry, ["sensor", "binary_sensor", "calendar"]
+    )
     if runtime.monitor or runtime.meter or runtime.leaks or runtime.reserves:
 
         @callback
@@ -434,13 +469,20 @@ async def async_unload_entry(hass, entry):
     if entry.runtime_data.city:
         await entry.runtime_data.journal.async_save(entry.runtime_data.log)
     await entry.runtime_data.analytics_store.async_save(entry.runtime_data.analytics)
-    return await hass.config_entries.async_unload_platforms(entry, ["sensor", "binary_sensor"])
+    return await hass.config_entries.async_unload_platforms(
+        entry, ["sensor", "binary_sensor", "calendar"]
+    )
 
 
 async def async_remove_entry(hass, entry):
     from homeassistant.helpers.storage import Store
 
-    from .notifications import PREFS
+    from .notifications import MANUAL, PREFS
+
+    if MANUAL in hass.data:
+        journal, logs = hass.data[MANUAL]
+        logs.clear()
+        await journal.async_remove()
 
     await Store(hass, 1, DOMAIN + ".incidents").async_remove()
     await Store(hass, 1, DOMAIN + ".analytics").async_remove()

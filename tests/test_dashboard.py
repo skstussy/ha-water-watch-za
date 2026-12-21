@@ -66,7 +66,8 @@ def test_visual_layout(page):
     editor.get_by_label("Overview", exact=True).uncheck()
     assert page.evaluate("card.tab") == "work"
     page.evaluate("mock.city=false;card.paint()")
-    assert page.evaluate("card.tab") == "dams"
+    assert page.evaluate("card.tab") == "work"
+    assert "Outages" in page.locator("nav").inner_text()
     assert page.evaluate("card.c.capacity") == 5000
 
 
@@ -216,3 +217,50 @@ def test_event_export(page):
     rows = download.value.path().read_text(encoding="utf8").splitlines()
     assert len(rows) == 4 and "1001" in rows[2] and "179" in rows[1]
     assert "Start UTC" in rows[0]
+
+
+def test_watch_locations_outages_and_recovery(page):
+    for mode, label in [
+        ("low", "Possible outage"),
+        ("degraded", "Degraded"),
+        ("scheduled", "Scheduled"),
+        ("unknown", "Unknown"),
+        ("recovery", "Recovering"),
+        ("normal", "Normal"),
+    ]:
+        page.select_option("#supply", mode)
+        assert label in page.locator(".assessment").inner_text()
+    page.locator('[data-a="watchmap"]').click()
+    page.locator('.watch-map [data-a="place:office"]').click()
+    assert "Planned valve maintenance" in page.locator(".bulletins").inner_text()
+    page.locator('[data-a="log_start:office"]').click()
+    assert page.locator('[data-a="log_end:office"]').is_visible()
+    page.locator('[data-a="outages:timeline"]').click()
+    assert "Interruption logged" in page.locator(".chronology").inner_text()
+    page.locator('[data-a="log_end:office"]').click()
+    assert "Supply restored" in page.locator(".chronology").inner_text()
+    page.locator('[data-a="place:home"]').click()
+    assert "Recently closed" in page.locator("main").inner_text()
+    page.locator('[data-a="outages:timeline"]').click()
+    assert "Private log" not in page.locator(".chronology").inner_text()
+    page.locator('[data-a="outages:history"]').click()
+    assert page.locator(".reliability").is_visible()
+    page.locator("[data-a=phone]").click()
+    page.locator('input[name="places"][value="office"]').check()
+    page.locator("[data-a=save]").click()
+    assert page.evaluate("mock.subscriptions") == ["office"]
+    page.locator("[data-a=phone]").click()
+    assert page.locator('input[name="places"][value="office"]').is_checked()
+    assert not page.locator('input[name="places"][value="holiday"]').is_checked()
+
+
+def test_map_offsets_and_missing_notice_sources(page):
+    page.evaluate("mock.places[1].point=mock.places[0].point;card.paint()")
+    page.locator('[data-a="watchmap"]').click()
+    coords = page.locator(".watch-map g").evaluate_all(
+        "nodes=>nodes.map(n=>n.getAttribute('transform'))"
+    )
+    assert len(set(coords)) == 2
+    page.evaluate("mock.feeds.unplanned=null;mock.feeds.planned=null;card.click('tab:work')")
+    assert "No open incidents" not in page.locator("main").inner_text()
+    assert "City incident feed unavailable" in page.locator("main").inner_text()

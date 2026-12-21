@@ -44,24 +44,41 @@ class SupplyMonitor:
         self.limit = options.get("low_bar", 0.5)
         self.hold = timedelta(minutes=options.get("low_minutes", 2))
         self.since = None
+        self.stable = timedelta(minutes=options.get("recovery_minutes", 0))
+        self.recovering = None
+        self.unstable = False
+        self.last = None
         self.alerted = False
         self.previous = None
         self.status = "Reading unavailable"
 
     def sample(self, pressure, flow, now):
         """Return one event after sustained low pressure. Require recovery before rearming."""
+        if self.last and now - self.last > timedelta(seconds=125):
+            self.recovering = None
+        self.last = now
         p = reading(pressure, now)
         if not p or p[1] not in BAR:
             self.status = "Reading unavailable"
-            self.since = self.previous = None
+            self.since = self.previous = self.recovering = None
             return None
         bar = p[0] * BAR[p[1]]
         if bar >= self.limit and (not self.alerted or bar >= self.limit + 0.1):
+            if self.alerted and self.stable:
+                self.recovering = self.recovering or now
+                if now - self.recovering < self.stable:
+                    self.status = "Recovering"
+                    return None
+            self.recovering = None
+            self.unstable = False
             self.previous = bar
             self.since = None
             self.alerted = False
             self.status = "Pressure normal"
             return None
+        if self.recovering:
+            self.unstable = True
+            self.recovering = None
         self.since = self.since or now
         if not self.alerted and now - self.since < self.hold:
             self.status = "Checking low pressure"
@@ -110,3 +127,59 @@ def reserve_text(states, config):
     if rate and config.get("capacity"):
         text += f" · estimated {level * config['capacity'] / (100 * rate):.1f} days remaining"
     return text
+
+
+def assess(monitor, incidents, planned, now):
+    """A property reading and an advisory are independent evidence."""
+    active = next(
+        (
+            r
+            for r in incidents or []
+            if r["local"] and not r["closed"] and (instant(r["start"]) or now) <= now
+        ),
+        None,
+    )
+    work = next(
+        (
+            r
+            for r in planned or []
+            if r["local"]
+            and not r["closed"]
+            and (instant(r["end"]) or now + timedelta(days=1)) > now
+        ),
+        None,
+    )
+    state = monitor.status if monitor else "Reading unavailable"
+    label = {
+        "Pressure normal": "Normal",
+        "Low pressure": "Degraded",
+        "Checking low pressure": "Degraded",
+        "Possible interruption": "Possible outage",
+        "Recovering": "Recovering",
+    }.get(state, "Unknown")
+    reasons = []
+    if monitor:
+        reasons.append(state)
+        if monitor.recovering:
+            reasons.append(
+                f"Stable for {int((now - monitor.recovering).total_seconds() // 60)} of {int(monitor.stable.total_seconds() // 60)} minutes"
+            )
+        elif monitor.unstable:
+            reasons.append("Pressure fell again during recovery")
+    else:
+        reasons.append("No household pressure monitor")
+    if active:
+        reasons.append("Local incident reported · " + active["area"])
+    if work:
+        reasons.append("Planned work · " + work["area"])
+        if (label == "Normal" or monitor is None) and not active:
+            label = "Scheduled"
+    if label in ("Degraded", "Possible outage") and not active and not work:
+        reasons.append(
+            "No matching City notice. Check plumbing and supply."
+            if incidents is not None and planned is not None
+            else "Municipal cause unknown. Check local plumbing too."
+        )
+    if label == "Possible outage":
+        reasons.append("No positive flow confirmed")
+    return dict(label=label, evidence=reasons)

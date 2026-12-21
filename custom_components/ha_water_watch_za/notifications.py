@@ -14,12 +14,14 @@ from homeassistant.util import slugify
 from .analytics import SAST
 from .config_flow import vol
 from .const import ALERTS, DOMAIN, TRIGGERS
-from .household import reserve_text
+from .household import assess, reserve_text
 from .model import instant
+from .municipal import ENDPOINTS
 from .planning import diagnostics, prepare
 from .schedule import due, muted
 
 PREFS = DOMAIN + "_preferences"
+MANUAL = DOMAIN + "_manual"
 _LOGGER = logging.getLogger(__name__)
 TIME = vol.Match(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
@@ -177,6 +179,13 @@ def schedule(hass, rt, now):
 
 
 def message(k, r):
+    if k == "place":
+        return {
+            "title": "Water Watch ZA · " + r["name"],
+            "message": f"{r['status']} · {r['area']}\n{r['title']}"
+            + ("\nStart " + local(r["start"]) if r["start"] else "")
+            + ("\n" + r["url"] if r.get("url") else ""),
+        }
     if k == "reminder":
         return {
             "title": "Water Watch ZA · Planned work reminder",
@@ -190,7 +199,10 @@ def message(k, r):
     elif k == "leak":
         body = f"{r['status']} · {r['rate']:g} L/min\nAbout {r['litres']:g} L observed over {r['minutes']} min. Check taps, irrigation and plumbing."
     elif k == "recovery":
-        body = f"Pressure back at {r['bar']:g} bar. Check water supply at home."
+        body = f"Pressure back at {r['bar']:g} bar."
+        if r.get("stable"):
+            body += f" Stable for {r['stable']:g} minutes."
+        body += " Check water supply at home."
     elif k == "household":
         title = "Water Watch ZA · " + r["status"]
         before = f"{r['previous']:.2f} → " if r["previous"] is not None else ""
@@ -218,6 +230,8 @@ def message(k, r):
 
 
 def match(pref, k, r):
+    if k == "place":
+        return r["place"] in pref.get("places", [])
     if r.get("local", True):
         if k in pref["events"]:
             return True
@@ -289,8 +303,12 @@ async def send(hass, runtime, events, *, recipient=None, now=None):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): DOMAIN + "/dashboard",
-        vol.Optional("action", default="read"): vol.In(("read", "save", "off", "test")),
+        vol.Optional("action", default="read"): vol.In(
+            ("read", "save", "off", "test", "log_start", "log_end")
+        ),
         vol.Optional("phone"): str,
+        vol.Optional("places"): [str],
+        vol.Optional("place"): str,
         vol.Optional("events"): [vol.In(ALERTS)],
         vol.Optional("following"): [int],
         vol.Optional("schedule"): {
@@ -327,6 +345,32 @@ async def handle(hass, connection, msg):
     if pref.get("region") != region:
         pref = {}
     now = datetime.now(UTC).timestamp()
+    place_ids = {p["key"] for p in rt.options.get("places", [])}
+    subscriptions = {
+        p["key"]
+        for p in rt.options.get("places", [])
+        if p["city"] in ENDPOINTS or p["city"] == "CPT"
+    }
+    journal, logs = hass.data[MANUAL]
+    manual = [
+        r
+        for r in logs.get(user.id, [])
+        if r["place"] in place_ids | {"home"} and (r["end"] is None or r["end"] >= now - 90 * 86400)
+    ]
+    if msg["action"] in ("log_start", "log_end"):
+        key = msg.get("place", "home")
+        active = next((r for r in manual if r["place"] == key and r["end"] is None), None)
+        if msg["action"] == "log_start" and not active and key in place_ids | {"home"}:
+            manual.insert(0, dict(place=key, start=int(now), end=None))
+        elif msg["action"] == "log_end" and active:
+            active["end"] = int(now)
+        else:
+            connection.send_error(
+                msg["id"], "invalid_choice", "Review the location and active log."
+            )
+            return
+        manual = logs[user.id] = [r for i, r in enumerate(manual) if i < 300 or r["end"] is None]
+        journal.async_delay_save(lambda: logs, 1)
     if msg["action"] == "test":
         target = devices.get(msg.get("phone"))
         if not target:
@@ -368,7 +412,7 @@ async def handle(hass, connection, msg):
                 msg["id"], "invalid_choice", "Check quiet hours and reminder times."
             )
             return
-        if set(msg.get("events", [])) - labels.keys():
+        if set(msg.get("events", [])) - labels.keys() or set(msg.get("places", [])) - subscriptions:
             connection.send_error(msg["id"], "invalid_choice", "Review the available alerts.")
             return
         refs = {str(i) for i in msg.get("following", [])}
@@ -386,6 +430,7 @@ async def handle(hass, connection, msg):
         following = {k: following.get(k, now + 30 * 86400) for k in refs}
         pref = items[user.id] = {
             "region": region,
+            "places": msg.get("places", sorted(subscriptions.intersection(pref.get("places", [])))),
             "phone": msg["phone"],
             "events": sorted(set(msg.get("events", []))),
             "following": following,
@@ -399,6 +444,14 @@ async def handle(hass, connection, msg):
         msg["id"],
         {
             **rt.dashboard(),
+            "manual": manual,
+            "subscriptions": sorted(subscriptions.intersection(pref.get("places", []))),
+            "assessment": assess(
+                rt.monitor if monitor else None,
+                rt.get("unplanned") if rt.city else None,
+                rt.get("planned") if rt.city else None,
+                datetime.now(UTC),
+            ),
             **household_details(user, rt, datetime.now(UTC)),
             "phones": {k: v[0] for k, v in devices.items()},
             "phone": pref.get("phone"),
@@ -426,4 +479,6 @@ async def handle(hass, connection, msg):
 async def setup(hass):
     store = Store(hass, 1, DOMAIN + ".preferences")
     hass.data[PREFS] = (store, await store.async_load() or {})
+    journal = Store(hass, 1, DOMAIN + ".manual")
+    hass.data[MANUAL] = (journal, await journal.async_load() or {})
     websocket_api.async_register_command(hass, handle)

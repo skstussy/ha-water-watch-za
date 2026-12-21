@@ -18,6 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if runtime.city
         else {"overview", "health", "province", "storage_trend"}
     )
+    keys.add("assessment")
     keys.difference_update({"combined_storage", "cycle_cost"})
     if runtime.reserves:
         keys.add("combined_storage")

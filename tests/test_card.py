@@ -31,7 +31,7 @@ def test_card(tmp_path):
         assert "Check average" in p.locator(".reserve").inner_text()
         click("tab:overview")
         click("log")
-        assert "1 incident" in p.locator(".journal").inner_text()
+        assert "2 incidents" in p.locator(".journal").inner_text()
         click("log")
         click("tab:map")
         click("layer:0")
@@ -117,7 +117,9 @@ def test_card(tmp_path):
         p.evaluate(
             """() => {mock.city=false;mock.provinceName="Gauteng";mock.feeds={province:mock.feeds.province};card.paint()}"""
         )
-        assert p.locator("nav button").count() == 4
+        assert p.locator("nav button").count() == 5
+        click("tab:work")
+        assert "Log interruption" in p.locator("main").inner_text()
         click("tab:map")
         assert p.locator(".stationlist button").count() == 6
         click("station:0")

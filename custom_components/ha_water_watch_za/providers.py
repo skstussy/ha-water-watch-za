@@ -12,6 +12,7 @@ from aiohttp import ClientError, ClientTimeout
 
 from .const import CITY, DAMS, DWS
 from .model import alerts, check_age, history, provincial, storage, text
+from .municipal import ENDPOINTS, bulletins
 from .water import RAIN_URL, rainfall
 
 
@@ -72,7 +73,7 @@ class Client:
             if old and now - old[0] < timedelta(seconds=minimum):
                 return old[1]
             headers = {
-                "User-Agent": "Water-Watch-ZA/0.6.0 (+https://github.com/skstussy/ha-water-watch-za)"
+                "User-Agent": "Water-Watch-ZA/0.7.0 (+https://github.com/skstussy/ha-water-watch-za)"
             }
             if old and old[2]:
                 headers["If-None-Match"] = old[2]
@@ -102,7 +103,7 @@ class Client:
                         if len(buf) > 12_000_000:
                             raise Down("Response too large")
                     data = buf.decode("utf-8", errors="replace") if html else json.loads(buf)
-                    if len(self.cache) >= 12 and url not in self.cache:
+                    if len(self.cache) >= 24 and url not in self.cache:
                         self.cache.pop(next(iter(self.cache)))
                     self.next_attempt.pop(url, None)
                     self.cache[url] = (now, data, res.headers.get("ETag"))
@@ -112,6 +113,8 @@ class Client:
 
     async def read(self, source, options, point):
         now = datetime.now(UTC)
+        if source in ENDPOINTS:
+            return await bulletins(self, source, options.get("places", []), now)
         if source == "rain":
             return rainfall(await self.get(RAIN_URL), now)
         if source in ("planned", "unplanned"):

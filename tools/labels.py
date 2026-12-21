@@ -24,6 +24,7 @@ settings = {
         "supply_flow": "Household flow rate (optional)",
         "low_bar": "Low pressure below (bar)",
         "low_minutes": "Minutes of sustained low pressure",
+        "recovery_minutes": "Minutes of stable pressure before recovery (0 for immediate)",
         "usage_meter": "Consumption meter",
         "meter_total": "Meter reports a running total",
         "daily_target": "Daily target in litres (0 disables)",
@@ -67,6 +68,28 @@ def section(title, description, keys, extra=None):
 
 
 steps = {
+    "locations": section(
+        "Watch locations and calendars",
+        "Add places beyond your main profile. Reducing the count removes the last places. Names, areas and enabled pins are shared with dashboard users. For home maintenance, optionally include household demand and storage in the shared Cape Town calendar.",
+        "",
+        {
+            "place_count": "Named locations (0–8)",
+            "calendar_reserve": "Share home reserve estimates with calendar readers",
+        },
+    ),
+    "place": section(
+        "Location {index} of {count}",
+        "Enter comma-separated suburb or reservoir names. Cape Town also supports radius matching around a pin. Other cities match published text only. Ekurhuleni offers an official link only. Subscribe using the dashboard bell.",
+        "",
+        {
+            "name": "Location name",
+            "city": "Municipality",
+            "areas": "Areas to watch",
+            "pin": "Map position (optional)",
+            "radius": "Cape Town radius in km (0 disables)",
+            "marker": "Show this pin to dashboard users",
+        },
+    ),
     "settings": section(
         "{region} · Location and features",
         "{advice} Select the sections to configure. Leave existing features enabled to keep them. Reducing the tank count removes the last tanks. Card-only tanks stay on the dashboard.",
@@ -76,6 +99,7 @@ steps = {
             "consumption": "Consumption and billing",
             "supply": "Supply monitoring and leak watch",
             "custom_refresh": "Edit data source refresh intervals",
+            "watch": "Set up watch locations and maintenance calendars",
         },
     ),
     "reserve": section(
@@ -127,7 +151,7 @@ steps = {
     "supply": section(
         "Supply monitoring",
         "Pressure and leak detection can run independently.",
-        "supply_pressure supply_flow low_bar low_minutes leak_watch leak_rate leak_minutes night_minutes spike_rate irrigation",
+        "supply_pressure supply_flow low_bar low_minutes recovery_minutes leak_watch leak_rate leak_minutes night_minutes spike_rate irrigation",
     ),
     "sources": section(
         "Data sources",
@@ -142,6 +166,10 @@ steps = {
     ),
 }
 errors = {
+    "place_name": "Enter a distinct name of up to 40 characters.",
+    "place_area": "Choose up to 20 area names, each 2–80 characters, or use a Cape Town radius.",
+    "radius_city": "Only Cape Town has mapped notice boundaries. Set the radius to zero.",
+    "need_pin": "Choose a South African map position for radius matching or a visible pin.",
     "whole_number": "Enter a whole number.",
     "tank_limit": "Critical level must be below the low level.",
     "duplicate": "Select a different sensor for each tank.",

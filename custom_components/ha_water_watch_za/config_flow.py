@@ -3,11 +3,14 @@
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector as s
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .municipal import CITIES
 
 try:
     import probatio as vol
@@ -46,6 +49,7 @@ class Setup:
             if step == "init":
                 choices = {
                     "all": "Location and all settings",
+                    "locations": "Watch locations and calendars",
                     "consumption": "Consumption and billing",
                     "supply": "Supply monitoring",
                     "sources": "Data sources",
@@ -119,6 +123,7 @@ class Setup:
             )
         ] = bool
         fields[vol.Required("custom_refresh", default=False)] = bool
+        fields[vol.Required("watch", default=False)] = bool
         errors = {}
         if user_input is not None:
             if not float(user_input["tank_count"]).is_integer():
@@ -142,6 +147,11 @@ class Setup:
                     for k in INTERVALS:
                         if k in self.old and (city or k == "province"):
                             self.draft[k] = self.old[k]
+                for key in ("places", "calendar_reserve"):
+                    if key in self.old:
+                        self.draft[key] = self.old[key]
+                if user_input["watch"]:
+                    self.steps.append("locations")
                 self.steps.append("review")
                 return await self.advance()
         advice = (
@@ -159,6 +169,106 @@ class Setup:
 
     async def advance(self):
         return await getattr(self, "async_step_" + self.steps.pop(0))()
+
+    async def async_step_locations(self, user_input=None):
+        if user_input is not None and float(user_input["place_count"]).is_integer():
+            self.place_count = int(user_input["place_count"])
+            self.draft["places"] = []
+            self.draft["calendar_reserve"] = user_input.get("calendar_reserve", False)
+            self.steps[:0] = ["place"] * self.place_count
+            return await self.advance()
+        fields = {
+            vol.Required("place_count", default=len(self.old.get("places", []))): number(0, 8, 1)
+        }
+        if self.region == "CPT":
+            fields[self.field("calendar_reserve", False)] = bool
+        return self.form(
+            "locations", fields, user_input, {"place_count": "whole_number"} if user_input else {}
+        )
+
+    async def async_step_place(self, user_input=None):
+        places = self.draft["places"]
+        i = len(places)
+        previous = self.old.get("places", [])
+        prior = previous[i] if i < len(previous) else {}
+        values = {**prior, "areas": ", ".join(prior.get("areas", []))}
+        if prior.get("point"):
+            values["pin"] = {"longitude": prior["point"][0], "latitude": prior["point"][1]}
+        lon, lat = self.hass.config.longitude, self.hass.config.latitude
+        suggested = {"G": "JHB", "EC": "NMB", "KN": "ETH", "WC": "CPT"}.get(self.region, "CPT")
+        if 28.0 <= lon <= 28.6 and -26.02 <= lat <= -25.4:
+            suggested = "TSH"
+        elif 28.17 <= lon <= 28.65 and -26.6 <= lat < -26.02:
+            suggested = "EKU"
+        fields = {
+            vol.Required(
+                "name",
+                default=prior.get(
+                    "name",
+                    "Office"
+                    if self.region == "CPT" and i == 0
+                    else "Home"
+                    if i == 0
+                    else f"Location {i + 1}",
+                ),
+            ): str,
+            vol.Required("city", default=prior.get("city", suggested)): vol.In(CITIES),
+            vol.Optional("areas"): str,
+            vol.Optional("pin"): s.LocationSelector(),
+            vol.Required("radius", default=prior.get("radius", 0)): number(0, 50, 1),
+            vol.Required("marker", default=prior.get("marker", False)): bool,
+        }
+        errors = {}
+        if user_input is not None:
+            pin = user_input.get("pin")
+            city = user_input["city"]
+            radius = user_input["radius"]
+            name = user_input["name"].strip()
+            areas = list(
+                dict.fromkeys(
+                    x.strip() for x in user_input.get("areas", "").split(",") if x.strip()
+                )
+            )
+            if not 1 <= len(name) <= 40 or any(
+                p["name"].casefold() == name.casefold() for p in places
+            ):
+                errors["name"] = "place_name"
+            elif radius and city != "CPT":
+                errors["radius"] = "radius_city"
+            elif (radius or user_input["marker"]) and not pin:
+                errors["pin"] = "need_pin"
+            elif pin and not (15 <= pin["longitude"] <= 34 and -36 <= pin["latitude"] <= -21):
+                errors["pin"] = "need_pin"
+            elif (
+                (not areas and not radius and city != "EKU")
+                or len(areas) > 20
+                or any(not 2 <= len(n) <= 80 for n in areas)
+            ):
+                errors["areas"] = "place_area"
+            else:
+                point = [round(pin["longitude"], 4), round(pin["latitude"], 4)] if pin else None
+                place = dict(
+                    name=name,
+                    city=city,
+                    areas=areas,
+                    radius=radius,
+                    point=point,
+                    marker=user_input["marker"],
+                )
+                unchanged = all(
+                    prior.get(k) == place[k] for k in ("city", "areas", "radius", "point", "name")
+                )
+                place["key"] = prior["key"] if unchanged else uuid4().hex[:16]
+                places.append(place)
+                return await self.advance()
+        return self.form(
+            "place",
+            fields,
+            user_input or values,
+            errors,
+            index=str(i + 1),
+            count=str(self.place_count),
+        )
 
     async def async_step_reserve(self, user_input=None):
         fields = {
@@ -293,6 +403,7 @@ class Setup:
             {
                 self.field("low_bar", 0.5): number(0.1, 10, 0.1),
                 self.field("low_minutes", 2): number(1, 30, 1),
+                self.field("recovery_minutes", 0): number(0, 120, 1),
                 self.field("leak_watch", False): bool,
                 self.field("leak_rate", 0.5): number(0.1, 1000, 0.1),
                 self.field("leak_minutes", 60): number(2, 1440, 1),

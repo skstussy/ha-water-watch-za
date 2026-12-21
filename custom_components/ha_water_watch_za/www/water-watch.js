@@ -23,7 +23,7 @@ const icons = {
 const tabs = {
   overview: "Overview",
   map: "Live map",
-  work: "Maintenance",
+  work: "Outages",
   dams: "Dams",
   home: "My water",
 };
@@ -31,7 +31,8 @@ const sections = {
   storage: "Dam levels",
   supply: "Local supply notices",
   household: "Household supply",
-  reserve: "Tank reserve",
+  reserve: "Household summary",
+  places: "Watch locations",
   stats: "Statistics",
   nearby: "Nearby notices",
   province: "Provincial report",
@@ -92,6 +93,10 @@ function pastEstimate(r, now) {
   return now - end < 60000 ? "<1m" : elapsed((now - end) / 60000);
 }
 const sourceNames = {
+  TSH: "Tshwane",
+  JHB: "Johannesburg Water",
+  ETH: "eThekwini",
+  NMB: "Nelson Mandela Bay",
   rain: "Rain forecast",
   unplanned: "City incidents",
   planned: "City maintenance",
@@ -161,7 +166,7 @@ function chart(data) {
 }
 let suburbRequest;
 function loadSuburbs() {
-  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.6.0").then((r) =>
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.7.0").then((r) =>
     r.json(),
   ));
 }
@@ -358,7 +363,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.6.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.7.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     // Keep the input focused until a suggestion's click has been handled.
     this.el.addEventListener("pointerdown", (e) => {
@@ -638,6 +643,10 @@ class Water extends HTMLElement {
           "https://www.johannesburgwater.co.za/daily-water-notices/",
         ],
         ["Tshwane interruptions", "https://www.tshwane.gov.za/?cat=60"],
+        [
+          "Ekurhuleni interruptions",
+          "https://www.ekurhuleni.gov.za/category/press-releases/service-delivery-interruptions/",
+        ],
       ],
       KN: [
         [
@@ -934,7 +943,27 @@ class Water extends HTMLElement {
       if (cmd === "zoom") this.selected = 0;
     }
     if (cmd === "retry") return this.request();
+    if (cmd === "place") {
+      this.watchKey = val;
+      this.outageMode = "current";
+      this.tab = "work";
+      this.wide = false;
+      this.fullMap = false;
+      this.eventLimit = 12;
+    }
+    if (cmd === "outages") {
+      this.outageMode = val;
+      this.eventLimit = 12;
+    }
+    if (cmd === "extendlog") this.eventLimit = (this.eventLimit || 12) + 12;
+    if (cmd === "watchmap") this.watchMap = !this.watchMap;
+    if (["log_end", "log_start"].includes(cmd) && !this.busy)
+      return this.request({ action: cmd, place: val });
     if (cmd === "tab") {
+      if (val === "work") {
+        this.watchKey = "home";
+        this.outageMode = "current";
+      }
       this.province = false;
       this.tab = val;
       this.resetView();
@@ -1032,6 +1061,7 @@ class Water extends HTMLElement {
         schedule,
         phone: fd.get("phone") || "",
         events: fd.getAll("events"),
+        places: fd.getAll("places"),
         following: fd.getAll("following").map(Number),
         ...(fd.getAll("events").includes("household") && this.c.tank
           ? {
@@ -1083,6 +1113,232 @@ class Water extends HTMLElement {
     <div class="note">${level != null ? trend(report) : "Storage unavailable"}</div>
     <div class="read">${level != null ? "Storage · " + date(report.date) : "Check data sources"}</div></div>`;
   }
+  supplyCard() {
+    const a = this.data.assessment;
+    if (!a) return this.household();
+    const levels = {
+      Normal: "normal",
+      Scheduled: "scheduled",
+      "Possible outage": "outage",
+      Degraded: "degraded",
+      Recovering: "recovering",
+    };
+    const monitor = this.data.monitor;
+    const values = [monitor?.pressure, monitor?.flow]
+      .map((k) => this.h.states[k])
+      .filter((s) => s && Number.isFinite(parseFloat(s.state)))
+      .map((s) => esc(s.state) + " " + esc(s.attributes.unit_of_measurement))
+      .join(" · ");
+    return (
+      this.leakStatus() +
+      `<div class="panel assessment household ${levels[a.label] || "unknown"}">
+      <div class="line"><span class="status-title"><i></i>${esc(a.label)}</span><small>Household supply</small></div>
+      ${values ? `<b>${values}</b>` : ""}
+      <small>${a.evidence.map(esc).join(" · ")}</small>
+      ${this.lowSupply && this.data.reserves?.days != null ? `<small>${this.data.reserves.days} days above emergency reserve</small>` : ""}
+    </div>`
+    );
+  }
+  snapshot() {
+    const { reserves: r, billing: b, consumption: c, plans } = this.data;
+    if (!this.views.includes("home") || (!r && !b && !c)) return "";
+    const tile = (key, label, value, hint) =>
+      `<button data-a="water:${key}"><small>${label}</small><b>${value}</b><small>${hint}</small></button>`;
+    return `<section class="snapshot">
+      ${r ? tile("tanks", "Tank reserve", lit(r.available), plans?.[0]?.shortfall ? `Short by ${lit(plans[0].shortfall)}` : r.days == null ? "Check tanks" : r.days + " days usable") : ""}
+      ${c ? tile("use", "Today", lit(c.current), c.target && c.current != null ? Math.round((100 * c.current) / c.target) + "% of target" : "Usage history") : ""}
+      ${b ? tile("costs", b.projected == null ? "Bill so far" : "Projected bill", rand(b.projected ?? b.total), !b.complete ? "Partial cycle" : b.budget ? rand(Math.abs(b.budget - (b.projected ?? b.total))) + ((b.projected ?? b.total) > b.budget ? " over" : " left") : "Cycle estimate") : ""}
+    </section>`;
+  }
+  placesPanel(showMap = false) {
+    const places = this.data.places || [];
+    if (!places.length) return "";
+    const colors = [
+      "#1884ce",
+      "#d67a22",
+      "#05957a",
+      "#8662d5",
+      "#c94868",
+      "#0b969f",
+      "#b5699a",
+      "#80764d",
+    ];
+    const occupied = [];
+    const leaders = [];
+    const pins = places
+      .map((p, i) => {
+        if (!p.point) return "";
+        const x = 500 + ((p.point[0] - 25) * 97.25) / 2.3,
+          y = 500 - ((p.point[1] + 29) * 111.195) / 2.3;
+        let px = x,
+          py = y;
+        for (
+          let n = 0;
+          n < 128 && occupied.some(([u, v]) => Math.hypot(px - u, py - v) < 68);
+          n++
+        ) {
+          const angle = n * 2.4,
+            offset = 72 + Math.floor(n / 8) * 48;
+          px = Math.min(908, Math.max(92, x + Math.cos(angle) * offset));
+          py = Math.min(833, Math.max(90, y + Math.sin(angle) * offset));
+        }
+        occupied.push([px, py]);
+        if (px !== x || py !== y)
+          leaders.push(
+            `<path d="M${x} ${y} L${px} ${py}" stroke="white" stroke-width="3"/><circle cx="${x}" cy="${y}" r="5" fill="white"/>`,
+          );
+        return `<g data-a="place:${p.key}" role="button" tabindex="0" aria-label="${esc(p.name)}" transform="translate(${px},${py})"><circle r="27" stroke="white" stroke-width="5" fill="${colors[i]}"/><text text-anchor="middle" y="11" fill="white" font-size="32" font-weight="700">${i + 1}</text></g>`;
+      })
+      .join("");
+    return `<section class="panel watch-list">
+    <div class="line"><strong>Watch locations</strong>${pins ? `<button class="link" data-a="watchmap">${showMap ? "Hide map" : "Show map"}</button>` : ""}</div>
+    ${showMap && pins ? `<svg class="watch-map" viewBox="50 45 900 835" role="group" aria-label="Watch locations in South Africa"><image href="${root}za.webp" width="1000" height="1000"/>${leaders.join("")}${pins}</svg><small>Approximate positions · Mapzen / USGS / NOAA</small>` : ""}
+    ${places
+      .map((p, i) => {
+        const count = p.rows.filter((r) => !r.closed).length;
+        const status =
+          p.state === "Connected"
+            ? count
+              ? count + " open"
+              : "No open matches"
+            : p.state === "Recent bulletins" ||
+                (p.state === "Older bulletins" && count)
+              ? count
+                ? count + " matching"
+                : "No recent matches"
+              : p.state;
+        return `<button class="watch-row" data-a="place:${p.key}" aria-pressed="${this.watchKey === p.key && this.tab === "work"}"><i style="background:${colors[i]}">${i + 1}</i><span><b>${esc(p.name)}</b><small>${esc(p.city)}</small></span><span>${esc(status)}</span>${icon("arrow", 14)}</button>`;
+      })
+      .join("")}</section>`;
+  }
+  outageTimeline(place) {
+    const entries = [];
+    const push = (stamp, title, info) => {
+      if (stamp && Number.isFinite(stamp)) entries.push({ stamp, title, info });
+    };
+    const rows = place
+      ? place.rows
+      : [...(this.f.unplanned || []), ...(this.f.planned || [])].filter(
+          (r) => r.local,
+        );
+    const closed = new Set();
+    for (const r of rows) {
+      if (r.closed) closed.add(r.id);
+      push(
+        Date.parse(r.published || r.start) / 1000,
+        r.area + " · " + r.status,
+        r.title,
+      );
+    }
+    if (!place) {
+      for (const r of this.data.outages?.items || []) {
+        if (!closed.has(r.id) && !r.active)
+          push(
+            r.last,
+            (r.closed ? "Closed · " : "Last seen · ") + r.area,
+            r.title,
+          );
+      }
+      for (const e of this.data.timeline?.events || []) {
+        push(
+          e.start,
+          e.reason,
+          `${e.state} · ${elapsed((e.end - e.start) / 60)}${e.notice ? " · City #" + e.notice : ""}${e.estimatedEnd ? " · Estimated end " + date(e.estimatedEnd, true) : ""}`,
+        );
+        if (e.observedRecovery)
+          push(
+            e.observedRecovery,
+            "Pressure recovery confirmed",
+            e.estimatedEnd
+              ? "City estimate " + date(e.estimatedEnd, true)
+              : "Household pressure sensor",
+          );
+      }
+    }
+    for (const m of (this.data.manual || []).filter(
+      (x) => x.place === (place?.key || "home"),
+    )) {
+      push(
+        m.start,
+        "Interruption logged",
+        "Private log" +
+          (m.end ? " · " + elapsed((m.end - m.start) / 60) : " · Ongoing"),
+      );
+      if (m.end) push(m.end, "Supply restored", "Private log");
+    }
+    const max = this.eventLimit || 12;
+    return `<section class="panel chronology"><div class="line"><strong>Timeline</strong><small>SAST · latest first</small></div>
+    ${
+      entries.length
+        ? entries
+            .sort((a, b) => b.stamp - a.stamp)
+            .slice(0, max)
+            .map(
+              (e) =>
+                `<div class="chron"><small>${stampDate(e.stamp)}</small><b>${esc(e.title)}</b><small>${esc(e.info)}</small></div>`,
+            )
+            .join("")
+        : "<p>No events recorded for this location.</p>"
+    }
+    ${entries.length > max ? '<button class="link" data-a="extendlog">Show more events</button>' : ""}</section>`;
+  }
+  outageCentre() {
+    const d = this.data,
+      p = d.places?.find((x) => x.key === this.watchKey);
+    const mode = this.outageMode || "current",
+      key = p?.key || "home";
+    const open = d.manual?.find((x) => x.place === key && !x.end);
+    const home = d.city ? "Cape Town" : "Home";
+    const chips = [
+      ["current", "Notices"],
+      ["timeline", "Timeline"],
+      ...(!p && d.timeline ? [["history", "Reliability"]] : []),
+    ];
+    let content = "";
+    if (mode === "timeline") content = this.outageTimeline(p);
+    else if (mode === "history" && !p) content = this.historyPanel();
+    else if (p) {
+      const current = p.rows.filter((r) => !r.closed);
+      content = `<div class="panel bulletins"><strong>${esc(p.city)}</strong>
+      <small>${esc(p.areas.join(" · "))}${p.radius ? " · " + p.radius + " km" : ""}</small>
+      <p>${esc(p.state)}${p.latest ? " · Latest water post " + date(p.latest) : ""} · ${d.health[p.code]?.last ? "Checked " + date(d.health[p.code].last, true) : p.code === "CPT" ? "City service notices" : "See source for updates"}</p>
+      ${p.code !== "CPT" && p.code !== "EKU" ? "<small>Published text matched your area. Confirm affected streets and times at the source. Bulletins do not verify supply.</small>" : ""}
+      <a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">Official source ↗</a>
+      ${current.map((r) => `<article><small>${esc(r.status)} · ${esc(r.area)}${r.published ? " · " + date(r.published) : ""}</small><b>${esc(r.title)}</b>${r.start ? `<p>${date(r.start, true)} – ${date(r.end, true)} SAST</p>` : ""}<p>${esc(r.detail)}</p>${r.url ? `<a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">Read original ↗</a>` : ""}</article>`).join("")}
+      ${["Unavailable", "Incomplete"].includes(p.state) ? '<p class="attention">Source incomplete. Check the official page for current notices.</p>' : p.code === "EKU" ? "<p>Automatic notices are unavailable for this municipality.</p>" : !current.length ? "<p>No matching notices to display. Supply status is unconfirmed.</p>" : ""}</div>`;
+    } else if (d.city) {
+      const rows = this.wide ? this.all : this.local;
+      const jobs = rows
+        .filter((r) => r.planned)
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      const incidents = rows.filter((r) => !r.planned);
+      const closed = (d.outages?.items || []).filter((r) => r.closed);
+      content = `<div class="line heading"><strong>Open incidents · ${this.f.unplanned ? incidents.length : "—"}</strong><button class="pill" data-a="scope">${this.wide ? "Near me" : "Show citywide"}</button></div>
+      ${this.f.unplanned ? this.list(incidents, false, "No open incidents") : `<p class="attention">City incident feed unavailable.</p>`}
+      <div class="line heading"><strong>Planned work · ${this.f.planned ? jobs.length : "—"}</strong><small>SAST</small></div>
+      ${this.f.planned ? this.list(jobs, false, "No planned work") : `<p class="attention">City maintenance feed unavailable.</p>`}
+      <div class="line heading"><strong>Recently closed</strong><small>Local · 30 days</small></div>
+      ${
+        closed.length
+          ? closed
+              .slice(0, 5)
+              .map(
+                (r) =>
+                  `<div class="panel"><b>${esc(r.area)}</b><small>${esc(r.title)} · ${stampDate(r.last)}</small></div>`,
+              )
+              .join("")
+          : "<p>No recorded local closures.</p>"
+      }`;
+    } else
+      content =
+        this.municipal() +
+        "<p>Choose a watch location for municipal bulletins. Log household interruptions here.</p>";
+    return `<div class="line heading"><strong>${esc(p?.name || home)}</strong>${p ? `<button class="link" data-a="place:home">Back to ${home}</button>` : ""}</div>
+    <div class="chips home-menu">${chips.map(([k, v]) => `<button class="pill" aria-pressed="${mode === k}" data-a="outages:${k}">${v}</button>`).join("")}</div>
+    <div class="line panel log-controls"><span><b>${open ? "Interruption since " + stampDate(open.start) : "Private log"}</b><small>Only visible to you</small></span>
+    <button class="pill" data-a="${open ? "log_end" : "log_start"}:${key}">${open ? "Mark restored" : "Log interruption"}</button></div>
+    ${content}${this.placesPanel(this.watchMap)}`;
+  }
   overview() {
     const d = this.data,
       f = this.f,
@@ -1125,11 +1381,11 @@ class Water extends HTMLElement {
     const blocks = {
       storage: this.hero(main, d.city),
       supply: d.city ? this.status() : this.municipal(),
-      household: this.household(),
-      reserve:
-        d.reserves && this.views.includes("home")
-          ? `<button class="panel line reserve-jump" data-a="water:tanks">${icon("drop")}<span><b>Tank reserve · ${lit(d.reserves.available)}</b><small>${d.reserves.days != null ? d.reserves.days + " days above emergency reserve" : "Review shared tanks"}${d.plans?.[0]?.shortfall ? " · Short by " + lit(d.plans[0].shortfall) : ""}</small></span>${icon("arrow", 16)}</button>`
-          : "",
+      household: this.supplyCard(),
+      reserve: this.snapshot(),
+      places: this.views.includes("work")
+        ? this.placesPanel(this.watchMap)
+        : "",
       stats: stats.length
         ? `<div class="stats" style="--columns:${stats.length}">${stats.join("")}</div>`
         : "",
@@ -1140,7 +1396,7 @@ class Water extends HTMLElement {
         : "",
       province: d.city
         ? `<button class="line panel province" ${this.views.includes("dams") ? 'data-a="regional"' : "disabled"}>${icon("dams")}<span>${esc(d.provinceName)} dams<small>Weekly · ${date(f.province?.date)}</small></span><strong>${pct(f.province?.percent)}</strong>${this.views.includes("dams") ? icon("arrow", 16) : ""}</button>`
-        : `<div class="panel"><strong>Provincial coverage</strong><p>Weekly storage and threshold alerts for ${esc(d.provinceName)}. Municipal service notices are available in Cape Town only.</p></div>` +
+        : `<div class="panel"><strong>Provincial coverage</strong><p>Weekly storage and threshold alerts for ${esc(d.provinceName)}. Add watch locations for municipal bulletins where available.</p></div>` +
           this.reservoirs(main?.dams.slice(0, 4)) +
           (this.views.includes("dams")
             ? '<button class="link" data-a="tab:dams">All reported dams</button>'
@@ -1248,6 +1504,9 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       nav +
       this.map(rows, chosen, dams, regional) +
       '</section><aside class="map-details">' +
+      (this.views.includes("work") && !this.fullMap
+        ? this.placesPanel(this.watchMap)
+        : "") +
       (active
         ? this.reservoirs([active])
         : this.dam
@@ -1937,7 +2196,7 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
               (
                 e,
               ) => `<div class="log-event">${icon(e.kind === "Leak" ? "drop" : "pulse")}<div><b>${esc(e.reason)}</b><small>${stampDate(e.start)} – ${e.state === "Active" ? "now" : stampDate(e.end)}</small>
-    <small>${esc(e.state)}${e.notice ? " · City notice #" + esc(e.notice) : ""}</small></div>
+    <small>${esc(e.state)}${e.notice ? " · City notice #" + esc(e.notice) : ""}</small>${e.estimatedEnd ? `<small>City estimate · ${date(e.estimatedEnd, true)}</small>` : ""}${e.observedRecovery ? `<small>Confirmed recovery · ${stampDate(e.observedRecovery)}</small>` : ""}</div>
     <div>${dur(e.end - e.start)}${e.litres != null ? `<small>${lit(e.litres)}</small>` : ""}</div></div>`,
             )
             .join("")
@@ -2039,6 +2298,17 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       .join(
         "",
       )}</select><div class="actions"><button type="button" data-a="test">Send test notification</button></div><p role="status" class="testresult"></p>
+${
+  d.places?.some((p) => p.code !== "EKU")
+    ? `<h4>Watch locations</h4><small>New or updated notices in these areas</small>${d.places
+        .filter((p) => p.code !== "EKU")
+        .map(
+          (p) =>
+            `<label><input type="checkbox" name="places" value="${p.key}" ${d.subscriptions?.includes(p.key) ? "checked" : ""}>${esc(p.name)} · ${esc(p.city)}</label>`,
+        )
+        .join("")}`
+    : ""
+}
 <details class="schedule panel"><summary>Delivery schedule · SAST</summary>
 ${time("briefing", "Daily briefing")}
 ${d.city ? `<label>Extra reminder (min)<input type="number" name="lead" min="0" max="10080" step="1" value="${s.lead || ""}" placeholder="Off"></label><small>Minutes before local or followed maintenance. Leave blank to disable.</small>` : ""}
@@ -2115,9 +2385,7 @@ ${
     }
     this.now = Date.now();
     this.f = d.feeds;
-    let views = visibleKeys(this.c, "tabs").filter(
-      (k) => d.city || k !== "work",
-    );
+    let views = visibleKeys(this.c, "tabs");
     if (!views.length) views = ["overview"];
     this.views = views;
     if (!views.includes(this.tab)) {
@@ -2149,12 +2417,12 @@ ${
     this.el.innerHTML = `<div class="shell">
 <header><img src="${root}icon.png" alt=""><div><b>${esc(title)} <em>ZA</em></b><small>${d.city ? "Cape Town" : esc(d.provinceName)} · South Africa</small></div>
 <button class="pill ${ok === health.length && !d.checks?.some((c) => c.error) ? "" : "amber"}" data-a="feeds" aria-label="Data sources"><i></i>${ok}/${health.length} <span>sources</span></button>
-<button class="bell ${d.phone && (d.following.length || d.events.length || d.schedule?.briefing || d.schedule?.lead) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
+<button class="bell ${d.phone && (d.subscriptions?.length || d.following.length || d.events.length || d.schedule?.briefing || d.schedule?.lead) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
 ${
   this.c.compact && !this.expanded
     ? this.compact()
     : `${this.c.compact ? '<button class="link" data-a="expand">Collapse</button>' : ""}<nav ${views.length === 1 ? "hidden" : ""}>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
-<main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.noticeView()}</main>`
+<main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.tab === "work" ? this.outageCentre() : this.noticeView()}</main>`
 }
 <footer>${d.city ? 'City of Cape Town · <a target="_blank" rel="noopener" href="https://www.waterdashboard.co.za/">Water Dashboard</a> · ' : ""}<a href="https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx" target="_blank" rel="noopener">DWS</a> · SAST</footer>
 ${this.overlay ? this.popup() : ""}</div>`;

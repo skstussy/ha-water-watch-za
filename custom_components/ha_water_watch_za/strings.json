@@ -9,6 +9,26 @@
           "region": "Coverage"
         }
       },
+      "locations": {
+        "title": "Watch locations and calendars",
+        "description": "Add places beyond your main profile. Reducing the count removes the last places. Names, areas and enabled pins are shared with dashboard users. For home maintenance, optionally include household demand and storage in the shared Cape Town calendar.",
+        "data": {
+          "place_count": "Named locations (0–8)",
+          "calendar_reserve": "Share home reserve estimates with calendar readers"
+        }
+      },
+      "place": {
+        "title": "Location {index} of {count}",
+        "description": "Enter comma-separated suburb or reservoir names. Cape Town also supports radius matching around a pin. Other cities match published text only. Ekurhuleni offers an official link only. Subscribe using the dashboard bell.",
+        "data": {
+          "name": "Location name",
+          "city": "Municipality",
+          "areas": "Areas to watch",
+          "pin": "Map position (optional)",
+          "radius": "Cape Town radius in km (0 disables)",
+          "marker": "Show this pin to dashboard users"
+        }
+      },
       "settings": {
         "title": "{region} · Location and features",
         "description": "{advice} Select the sections to configure. Leave existing features enabled to keep them. Reducing the tank count removes the last tanks. Card-only tanks stay on the dashboard.",
@@ -21,7 +41,8 @@
           "tank_count": "Shared tanks (0–12)",
           "consumption": "Consumption and billing",
           "supply": "Supply monitoring and leak watch",
-          "custom_refresh": "Edit data source refresh intervals"
+          "custom_refresh": "Edit data source refresh intervals",
+          "watch": "Set up watch locations and maintenance calendars"
         },
         "data_description": {
           "rainfall": "Optional Open-Meteo forecast for six public dam locations every six hours. Free for non-commercial use.",
@@ -91,6 +112,7 @@
           "supply_flow": "Household flow rate (optional)",
           "low_bar": "Low pressure below (bar)",
           "low_minutes": "Minutes of sustained low pressure",
+          "recovery_minutes": "Minutes of stable pressure before recovery (0 for immediate)",
           "leak_watch": "Detect unusual flow and possible leaks",
           "leak_rate": "Minimum continuous flow (L/min)",
           "leak_minutes": "Continuous flow duration (minutes)",
@@ -126,6 +148,10 @@
       }
     },
     "error": {
+      "place_name": "Enter a distinct name of up to 40 characters.",
+      "place_area": "Choose up to 20 area names, each 2–80 characters, or use a Cape Town radius.",
+      "radius_city": "Only Cape Town has mapped notice boundaries. Set the radius to zero.",
+      "need_pin": "Choose a South African map position for radius matching or a visible pin.",
       "whole_number": "Enter a whole number.",
       "tank_limit": "Critical level must be below the low level.",
       "duplicate": "Select a different sensor for each tank.",
@@ -149,6 +175,26 @@
           "section": "Section"
         }
       },
+      "locations": {
+        "title": "Watch locations and calendars",
+        "description": "Add places beyond your main profile. Reducing the count removes the last places. Names, areas and enabled pins are shared with dashboard users. For home maintenance, optionally include household demand and storage in the shared Cape Town calendar.",
+        "data": {
+          "place_count": "Named locations (0–8)",
+          "calendar_reserve": "Share home reserve estimates with calendar readers"
+        }
+      },
+      "place": {
+        "title": "Location {index} of {count}",
+        "description": "Enter comma-separated suburb or reservoir names. Cape Town also supports radius matching around a pin. Other cities match published text only. Ekurhuleni offers an official link only. Subscribe using the dashboard bell.",
+        "data": {
+          "name": "Location name",
+          "city": "Municipality",
+          "areas": "Areas to watch",
+          "pin": "Map position (optional)",
+          "radius": "Cape Town radius in km (0 disables)",
+          "marker": "Show this pin to dashboard users"
+        }
+      },
       "settings": {
         "title": "{region} · Location and features",
         "description": "{advice} Select the sections to configure. Leave existing features enabled to keep them. Reducing the tank count removes the last tanks. Card-only tanks stay on the dashboard.",
@@ -161,7 +207,8 @@
           "tank_count": "Shared tanks (0–12)",
           "consumption": "Consumption and billing",
           "supply": "Supply monitoring and leak watch",
-          "custom_refresh": "Edit data source refresh intervals"
+          "custom_refresh": "Edit data source refresh intervals",
+          "watch": "Set up watch locations and maintenance calendars"
         },
         "data_description": {
           "rainfall": "Optional Open-Meteo forecast for six public dam locations every six hours. Free for non-commercial use.",
@@ -231,6 +278,7 @@
           "supply_flow": "Household flow rate (optional)",
           "low_bar": "Low pressure below (bar)",
           "low_minutes": "Minutes of sustained low pressure",
+          "recovery_minutes": "Minutes of stable pressure before recovery (0 for immediate)",
           "leak_watch": "Detect unusual flow and possible leaks",
           "leak_rate": "Minimum continuous flow (L/min)",
           "leak_minutes": "Continuous flow duration (minutes)",
@@ -266,6 +314,10 @@
       }
     },
     "error": {
+      "place_name": "Enter a distinct name of up to 40 characters.",
+      "place_area": "Choose up to 20 area names, each 2–80 characters, or use a Cape Town radius.",
+      "radius_city": "Only Cape Town has mapped notice boundaries. Set the radius to zero.",
+      "need_pin": "Choose a South African map position for radius matching or a visible pin.",
       "whole_number": "Enter a whole number.",
       "tank_limit": "Critical level must be below the low level.",
       "duplicate": "Select a different sensor for each tank.",

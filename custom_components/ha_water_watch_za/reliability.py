@@ -46,6 +46,8 @@ class Reliability:
                 if continuous and known:
                     current["end"] = stamp
                     current["state"] = "Recovered" if kind == "Pressure" else "Flow ended"
+                    if kind == "Pressure":
+                        current["observedRecovery"] = stamp
                 else:
                     current["state"] = "Monitoring stopped"
                 self.active.pop(kind)
@@ -72,9 +74,12 @@ class Reliability:
             current["end"] = stamp
             if kind == "Leak":
                 current["litres"] = round(leaks.litres, 1)
-            elif incidents and current["notice"] is None:
+            elif incidents:
                 for row in incidents:
+                    if current["notice"] and current["notice"] != str(row["id"]):
+                        continue
                     if row["local"] and not row["closed"] and (instant(row["start"]) or now) <= now:
+                        current["estimatedEnd"] = row.get("end")
                         current["notice"] = str(row["id"])
                         break
         if self.events and self.events[0]["end"] < cutoff:

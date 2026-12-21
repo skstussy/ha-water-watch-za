@@ -130,7 +130,21 @@ def alerts(rows, planned, options, point):
                         for x, y in ring[:: max(1, math.ceil(len(ring) / 48))]
                     ]
                 )
+        places = []
+        for place in options.get("places", []):
+            if place["city"] != "CPT":
+                continue
+            near = (
+                distance_km(place["point"], polys)
+                if place.get("radius") and place.get("point")
+                else None
+            )
+            if names.intersection(n.upper() for n in place["areas"]) or (
+                near is not None and near <= place["radius"]
+            ):
+                places.append(place["key"])
         results[ref] = dict(
+            places=places,
             id=ref,
             title=text(row.get("title")) or "Water & Sanitation",
             area=area.title(),

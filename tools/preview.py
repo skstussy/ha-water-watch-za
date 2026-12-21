@@ -148,6 +148,8 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <label>Supply <select id="supply">
 <option value="normal">Normal pressure</option>
 <option value="low">Possible interruption</option>
+<option value="degraded">Degraded</option><option value="recovery">Recovering</option>
+<option value="scheduled">Scheduled</option><option value="unknown">Unknown</option>
 <option value="clear">No incidents</option>
 <option value="leak">Possible leak</option>
 </select></label>
@@ -158,7 +160,7 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.6.0">',
+            '<link rel="stylesheet" href="${root}water.css?v=0.7.0">',
             "<style>" + css + "</style>",
         )
         + """
@@ -179,6 +181,14 @@ const mock={sites,region:"CPT",outages:{count:1,minutes:117,items:[{id:1001,area
 const samples="""
         + json.dumps(sample_analytics(), separators=(",", ":"))
         + """;
+mock.places=[
+ {key:"office",name:"Office",areas:["Newlands"],city:"Tshwane",code:"TSH",point:[28.27,-25.78],state:"Recent bulletins",latest:ts(-9),link:"https://www.tshwane.gov.za/?cat=60",rows:[{id:"t1",title:"Planned valve maintenance",detail:"Example maintenance affecting Newlands. Confirm schedules with the municipality.",status:"Scheduled",area:"Newlands",published:ts(-9),planned:true,start:ts(30),end:ts(36)}]},
+ {key:"holiday",name:"Holiday home",areas:["Musgrave"],city:"eThekwini",code:"ETH",point:[30.99,-29.85],state:"Recent bulletins",latest:ts(-40),link:"https://www.durban.gov.za/pages/government/media",rows:[]}
+];
+mock.outages.count=2;
+mock.outages.items.push({first:Date.now()/1000-99000,id:982,area:"Durbanville",closed:true,active:false,title:"Water main repair",last:Date.now()/1000-95000});
+mock.assessment={label:"Normal",evidence:["Pressure normal","Local incident reported · Kenridge"]};
+mock.manual=[];mock.subscriptions=[];
 mock.billing=samples.billing;
 mock.timeline=samples.timeline;
 function scenario(mode){
@@ -232,9 +242,11 @@ window.mock=mock;
 window.card=card;
 document.querySelector("#supply").onchange=e=>{
     const low=e.target.value==="low";
-    mock.monitor.status=low?"Possible interruption":"Pressure normal";
-    mock.feeds.unplanned.forEach(r=>r.closed=e.target.value==="clear");
-    card.h.states["sensor.pressure"].state=low?"0.3":"2.6";
+    const mode=e.target.value;
+    mock.monitor.status=({low:"Possible interruption",degraded:"Low pressure",recovery:"Recovering",unknown:"Reading unavailable"})[mode]||"Pressure normal";
+    mock.assessment={label:({low:"Possible outage",degraded:"Degraded",recovery:"Recovering",scheduled:"Scheduled",unknown:"Unknown"})[mode]||"Normal",evidence:[mock.monitor.status,mode==="recovery"?"Stable for 3 of 10 minutes":mode==="scheduled"?"Planned work · Durbanville":mode==="clear"?"No incident reported":"Local incident reported · Kenridge"]};
+    mock.feeds.unplanned.forEach(r=>r.closed=["clear","scheduled"].includes(mode));
+    card.h.states["sensor.pressure"].state=mode==="unknown"?"unavailable":low||mode==="degraded"?"0.3":"2.6";
     const leak=e.target.value==="leak";
     mock.leaks=leak?{alarm:true,status:"Continuous flow",rate:4.2,minutes:102,litres:428.4}:
         {alarm:false,status:low?"No unusual flow":"Monitoring flow",rate:low?0:1.7,minutes:low?0:3,litres:low?0:5.1};
@@ -247,7 +259,7 @@ themePicker.onchange=()=>{
     card.setConfig({...card.c,theme:themePicker.value==="midnight"?"midnight":"ha",tab:card.tab});
 };
 card.setConfig({type:"custom:water-watch-za",capacity:5000,average:"sensor.average",tank:"sensor.tank",leak:"binary_sensor.leak",pressure:"sensor.pressure",usage:"sensor.usage",flow:"sensor.flow"});
-card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="save")Object.assign(mock,{phone:m.phone,events:m.events,schedule:m.schedule,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{phone:null,events:[],schedule:{},following:[]});return mock}};
+card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="log_start")mock.manual.unshift({place:m.place,start:Math.floor(Date.now()/1000),end:null});if(m.action==="log_end")mock.manual.find(x=>x.place===m.place&&!x.end).end=Math.floor(Date.now()/1000);if(m.action==="save")Object.assign(mock,{subscriptions:m.places,phone:m.phone,events:m.events,schedule:m.schedule,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{subscriptions:[],phone:null,events:[],schedule:{},following:[]});return mock}};
 const layoutEditor=document.querySelector("water-watch-za-editor");
 layoutEditor.hass=card.h;
 layoutEditor.setConfig(card.c);
@@ -287,6 +299,17 @@ if __name__ == "__main__":
             if tab == "map":
                 page.locator('[data-a="layer:0"]').click()
             page.locator("ha-card").screenshot(path=ROOT / f"docs/{name}.png")
+            if name == "dashboard":
+                page.set_viewport_size({"width": 390, "height": 860})
+                page.locator('nav [data-a="tab:work"]').click()
+                page.mouse.move(0, 0)
+                page.locator("ha-card").screenshot(path=ROOT / "docs/outages.png")
+                page.locator('[data-a="place:office"]').first.click()
+                page.locator('[data-a="watchmap"]').click()
+                page.mouse.move(0, 0)
+                page.locator("ha-card").screenshot(path=ROOT / "docs/places.png")
+                page.locator('[data-a="watchmap"]').click()
+                page.set_viewport_size({"width": 690, "height": 950})
             if name == "home":
                 page.set_viewport_size({"width": 390, "height": 840})
                 for section in ("tanks", "costs", "history"):

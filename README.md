@@ -22,7 +22,19 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots use Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.6.0/water-watch-za-preview.html) and open it in a browser to explore tank levels, billing estimates and household history.*
+*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.7.0/water-watch-za-preview.html) and open it in a browser to explore the dashboard.*
+
+## New in 0.7.0
+
+- **Municipal bulletins** match published text from Tshwane, eThekwini, Johannesburg Water and Nelson Mandela Bay. Each location shows its source and dates. Ekurhuleni has an official link only. [Coverage and limitations](docs/SOURCES.md#municipal-coverage-outside-cape-town)
+- **Watch locations** let you follow up to eight additional places. Name each one, choose areas, optionally show a coloured map pin and subscribe from the bell.
+- **Maintenance calendars** show matched work with usable start and end times in Home Assistant. Choose whether the main Cape Town calendar includes household reserve estimates.
+- **Supply assessment** explains readings and notices together. Set a stable pressure interval to avoid premature recovery alerts.
+- **Overview and Outages** bring household figures, planned work, incidents and recovery history together. Log an interruption privately for any location.
+
+Open **Settings → Devices & services → Water Watch ZA → Configure → Watch locations and calendars**. Your main profile and existing subscriptions stay in place. [Setup guide](docs/MANUAL.md#watch-multiple-locations)
+
+<p align="center"><img src="docs/outages.png" width="39%" alt="Cape Town outage centre with incidents and planned maintenance"> <img src="docs/places.png" width="39%" alt="Office bulletin and named watch locations on the national map"></p>
 
 ## New in 0.6.0
 
@@ -85,11 +97,12 @@ Open Cape Town incidents that pass the City's estimated end get a **red clock** 
 | Storage outlook | Six main dams and Western Cape | Selected province after about four weeks of reports |
 | Shared tanks, consumption, tariff estimates and household history | Optional | Optional |
 | Reserve estimates for planned work | Local maintenance | Cape Town profile only |
-| City water and sanitation notices, affected areas and map | Yes | Cape Town profile only |
+| Cape Town notice boundaries and interactive incident map | Yes | Cape Town profile only |
+| Named locations, bulletins, calendars and private logs | Yes | Yes, subject to source coverage |
 | Maintenance countdowns, crew and estimated end updates | Yes | Cape Town profile only |
 | Six-dam history and reported restriction level | Yes | Cape Town profile only |
 
-Choose one shared profile per Home Assistant instance. The provincial options are Eastern Cape, Free State, Gauteng, KwaZulu-Natal, Limpopo, Mpumalanga, Northern Cape, North West and Western Cape. To see City service alerts, choose **Cape Town**.
+Choose one primary profile per Home Assistant instance. Named locations can span municipalities. The provincial options are Eastern Cape, Free State, Gauteng, KwaZulu-Natal, Limpopo, Mpumalanga, Northern Cape, North West and Western Cape. To see City service alerts, choose **Cape Town**.
 
 ## Install
 
@@ -115,7 +128,7 @@ For a manual installation, extract the integration ZIP from [Releases](https://g
 
 ## Data and reliability
 
-Independent community project. Municipal information and suburb names come from the [City of Cape Town](https://github.com/cityofcapetown/service-alerts-connector). Cape Town storage and restriction data are provided via [Water Dashboard](https://www.waterdashboard.co.za/) with credit to the **City of Cape Town**. Provincial readings come from the [Department of Water and Sanitation](https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx). Optional rainfall comes from [Open-Meteo](https://open-meteo.com/) under its free non-commercial terms. See [sources, attribution and limitations](docs/SOURCES.md).
+Independent community project. Cape Town notices and suburb names come from the [City of Cape Town](https://github.com/cityofcapetown/service-alerts-connector). Cape Town storage and restriction data are provided via [Water Dashboard](https://www.waterdashboard.co.za/) with credit to the **City of Cape Town**. Provincial readings come from the [Department of Water and Sanitation](https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx). Optional rainfall comes from [Open-Meteo](https://open-meteo.com/) under its free non-commercial terms. See [sources, attribution and limitations](docs/SOURCES.md).
 
 An open notice can include sanitation work. A missing notice, elapsed forecast or City closure cannot establish whether a specific tap has water. Confirm restrictions with the City and use physical sensors and independent safeguards for equipment.
 
