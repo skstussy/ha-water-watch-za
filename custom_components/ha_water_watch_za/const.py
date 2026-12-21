@@ -14,7 +14,13 @@ PROVINCES = {
     "WC": "Western Cape",
 }
 REGIONS = {"CPT": "Cape Town · City alerts & dams", **PROVINCES}
+GARDEN_TRIGGERS = {
+    "overflow": "Tank overflow forecast",
+    "watering": "Garden watering recommended",
+    "rain_delay": "Delay watering for rain",
+}
 TRIGGERS = {
+    **GARDEN_TRIGGERS,
     "tank_low": "Tank level low",
     "tank_critical": "Tank level critical",
     "budget": "Water budget reached",
@@ -51,7 +57,17 @@ GIS = "https://citymaps.capetown.gov.za/agsext/rest/services/Search_Layers/SL_WG
 CITY = "https://service-alerts.cct-datascience.xyz/v1.3/service-alerts/current/"
 DAMS = "https://www.waterdashboard.co.za/api/v1/"
 DWS = "https://www.dws.gov.za/Hydrology/Weekly/ProvinceWeek.aspx?region="
+GARDEN_SENSORS = {
+    "local_rain": ("Forecast rainfall today", "weather-rainy"),
+    "collection": ("Expected rainwater collection today", "water-plus"),
+    "headroom": ("Available tank capacity", "storage-tank"),
+    "overflow": ("Predicted overflow in seven days", "water-alert"),
+    "rain_used": ("Rainwater used this month", "water-check"),
+    "rain_savings": ("Estimated monthly rainwater savings", "cash"),
+    "independence": ("Water independence", "percent"),
+}
 SENSORS = {
+    **GARDEN_SENSORS,
     "assessment": ("Supply assessment", "water-check"),
     "combined_storage": ("Combined tank storage", "storage-tank"),
     "cycle_cost": ("Estimated cycle cost", "cash"),

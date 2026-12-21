@@ -40,6 +40,13 @@ def number(minimum, maximum, step):
     )
 
 
+def valid_name(item, others):
+    item["name"] = item["name"].strip()
+    return 1 <= len(item["name"]) <= 40 and all(
+        r["name"].casefold() != item["name"].casefold() for r in others
+    )
+
+
 class Setup:
     async def region_form(self, step, user_input):
         if user_input is None:
@@ -50,6 +57,7 @@ class Setup:
                 choices = {
                     "all": "Location and all settings",
                     "locations": "Watch locations and calendars",
+                    "garden": "Rain & Garden",
                     "consumption": "Consumption and billing",
                     "supply": "Supply monitoring",
                     "sources": "Data sources",
@@ -124,6 +132,7 @@ class Setup:
         ] = bool
         fields[vol.Required("custom_refresh", default=False)] = bool
         fields[vol.Required("watch", default=False)] = bool
+        fields[vol.Required("edit_garden", default=False)] = bool
         errors = {}
         if user_input is not None:
             if not float(user_input["tank_count"]).is_integer():
@@ -147,11 +156,13 @@ class Setup:
                     for k in INTERVALS:
                         if k in self.old and (city or k == "province"):
                             self.draft[k] = self.old[k]
-                for key in ("places", "calendar_reserve"):
+                for key in ("places", "calendar_reserve", "garden"):
                     if key in self.old:
                         self.draft[key] = self.old[key]
                 if user_input["watch"]:
                     self.steps.append("locations")
+                if user_input.get("edit_garden"):
+                    self.steps.append("garden")
                 self.steps.append("review")
                 return await self.advance()
         advice = (
@@ -169,6 +180,134 @@ class Setup:
 
     async def advance(self):
         return await getattr(self, "async_step_" + self.steps.pop(0))()
+
+    async def async_step_garden(self, user_input=None):
+        prior = self.old.get("garden", {})
+        fields = {
+            vol.Required("enabled", default=True): bool,
+            vol.Optional("weather"): s.EntitySelector(s.EntitySelectorConfig(domain="weather")),
+            vol.Optional("gauge"): s.EntitySelector(s.EntitySelectorConfig(domain="sensor")),
+            vol.Required("roof_count", default=len(prior.get("roofs", []))): number(0, 12, 1),
+            vol.Required("zone_count", default=len(prior.get("zones", []))): number(0, 12, 1),
+            vol.Required(
+                "draw", default=prior.get("draw", self.draft.get("typical_use", 0))
+            ): number(0, 1000000, 1),
+            vol.Optional("rain_meter"): s.EntitySelector(s.EntitySelectorConfig(domain="sensor")),
+            vol.Required("rain_total", default=prior.get("rain_total", False)): bool,
+            vol.Required("investment", default=prior.get("investment", 0)): number(0, 100000000, 1),
+            vol.Required("monthly_goal", default=prior.get("monthly_goal", 0)): number(
+                0, 100000000, 1
+            ),
+            vol.Required("annual_goal", default=prior.get("annual_goal", 0)): number(
+                0, 1000000000, 1
+            ),
+        }
+        errors = {}
+        if user_input is not None:
+            if not user_input["enabled"]:
+                self.draft.pop("garden", None)
+                return await self.advance()
+            errors = {
+                k: "whole_number"
+                for k in ("roof_count", "zone_count")
+                if not float(user_input[k]).is_integer()
+            }
+            if user_input["roof_count"] and not user_input.get("weather"):
+                errors["weather"] = "need_weather"
+            if user_input.get("rain_meter") and user_input["rain_meter"] == self.draft.get(
+                "usage_meter"
+            ):
+                errors["rain_meter"] = "need_separate_meter"
+            if not any(user_input.get(k) for k in ("weather", "gauge", "zone_count", "rain_meter")):
+                errors["base"] = "need_garden"
+            if not errors:
+                self.draft["garden"] = dict(user_input, roofs=[], zones=[])
+                self.steps[:0] = ["roof"] * int(user_input["roof_count"]) + ["zone"] * int(
+                    user_input["zone_count"]
+                )
+                return await self.advance()
+        return self.form("garden", fields, user_input or prior, errors)
+
+    async def async_step_roof(self, user_input=None):
+        garden = self.draft["garden"]
+        roofs = garden["roofs"]
+        i = len(roofs)
+        previous = self.old.get("garden", {}).get("roofs", [])
+        prior = previous[i] if i < len(previous) else {}
+        choices = {"none": "Estimate collection only"}
+        choices.update(
+            {t["entity"]: f"{t['name']} · {t['entity']}" for t in self.draft.get("tanks", [])}
+        )
+        default = prior.get("tank", "none")
+        fields = {
+            vol.Required("name", default=prior.get("name", f"Roof {i + 1}")): str,
+            vol.Required("area", default=prior.get("area", 100)): number(0.1, 100000, 0.1),
+            vol.Required("efficiency", default=prior.get("efficiency", 85)): number(1, 100, 1),
+            vol.Required("flush", default=prior.get("flush", 0)): number(0, 1000000, 0.1),
+            vol.Required("tank", default=default if default in choices else "none"): vol.In(
+                choices
+            ),
+        }
+        if user_input is not None and valid_name(user_input, roofs):
+            roofs.append(user_input)
+            return await self.advance()
+        return self.form(
+            "roof",
+            fields,
+            user_input,
+            {"name": "place_name"} if user_input else {},
+            index=str(i + 1),
+            count=str(int(garden["roof_count"])),
+        )
+
+    async def async_step_zone(self, user_input=None):
+        garden = self.draft["garden"]
+        zones = garden["zones"]
+        i = len(zones)
+        previous = self.old.get("garden", {}).get("zones", [])
+        prior = previous[i] if i < len(previous) else {}
+        days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        fields = {
+            vol.Required("name", default=prior.get("name", f"Zone {i + 1}")): str,
+            vol.Required("kind", default=prior.get("kind", "Lawn")): vol.In(
+                ["Lawn", "Flowers", "Vegetables", "Trees", "Other"]
+            ),
+            vol.Optional("soil"): s.EntitySelector(s.EntitySelectorConfig(domain="sensor")),
+            vol.Required("target", default=prior.get("target", 35)): number(1, 100, 1),
+            vol.Optional("watering"): s.EntitySelector(
+                s.EntitySelectorConfig(domain=["switch", "binary_sensor", "input_boolean", "valve"])
+            ),
+            vol.Required("interval", default=prior.get("interval", 2)): number(1, 14, 1),
+            vol.Required("need", default=prior.get("need", 5)): number(0.1, 100, 0.1),
+            vol.Required(
+                "weekdays", default=prior.get("weekdays", [str(n) for n in range(7)])
+            ): s.SelectSelector(
+                s.SelectSelectorConfig(
+                    options=[{"value": str(n), "label": d} for n, d in enumerate(days)],
+                    multiple=True,
+                )
+            ),
+        }
+        errors = {}
+        if user_input is not None:
+            if not valid_name(user_input, zones):
+                errors["name"] = "place_name"
+            if not user_input["weekdays"]:
+                errors["weekdays"] = "need_days"
+            if not float(user_input["interval"]).is_integer():
+                errors["interval"] = "whole_number"
+            if not errors:
+                unchanged = all(user_input.get(k) == prior.get(k) for k in ("name", "watering"))
+                zones.append(dict(user_input, key=prior["key"] if unchanged else uuid4().hex[:16]))
+                return await self.advance()
+        return self.form(
+            "zone",
+            fields,
+            user_input or prior,
+            errors,
+            index=str(i + 1),
+            count=str(int(garden["zone_count"])),
+        )
 
     async def async_step_locations(self, user_input=None):
         if user_input is not None and float(user_input["place_count"]).is_integer():
@@ -432,6 +571,14 @@ class Setup:
         )
 
     async def async_step_review(self, user_input=None):
+        garden = self.draft.get("garden")
+        if garden:
+            ids = {t["entity"] for t in self.draft.get("tanks", [])} | {"none"}
+            if any(r["tank"] not in ids for r in garden["roofs"]) or (
+                garden.get("rain_meter") and garden["rain_meter"] == self.draft.get("usage_meter")
+            ):
+                self.steps = ["review"]
+                return await self.async_step_garden()
         if user_input is not None:
             action = user_input["action"]
             if action == "save":

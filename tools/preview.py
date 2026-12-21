@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from custom_components.ha_water_watch_za.analytics import SAST, consumption  # noqa: E402
 from custom_components.ha_water_watch_za.const import ALERTS  # noqa: E402
+from custom_components.ha_water_watch_za.garden import Garden  # noqa: E402
 from custom_components.ha_water_watch_za.outlook import outlook  # noqa: E402
 from custom_components.ha_water_watch_za.planning import Reserves, bill, diagnostics  # noqa: E402
 from custom_components.ha_water_watch_za.reliability import Reliability  # noqa: E402
@@ -75,7 +76,62 @@ def sample_household(days, today):
                 litres=litres,
             )
         )
+
+    def day(i):
+        return (today + timedelta(days=i)).isoformat()
+
+    cfg = dict(
+        weather="weather.home",
+        gauge="sensor.rain",
+        rain_meter="sensor.outlet",
+        rain_total=False,
+        monthly_goal=4500,
+        annual_goal=54000,
+        investment=11500,
+        roofs=[
+            dict(name=name, area=area, tank=tank, efficiency=85, flush=flush)
+            for name, area, tank, flush in [
+                ("House", 145, "sensor.tank_0", 15),
+                ("Garage", 55, "sensor.tank_2", 5),
+            ]
+        ],
+        zones=[
+            dict(
+                name=name,
+                kind=kind,
+                key=str(i),
+                soil=f"sensor.soil{i}",
+                need=need,
+                target=40,
+                interval=2,
+                weekdays=list("0123456"),
+            )
+            for i, (name, kind, need) in enumerate(
+                [
+                    ("Front garden", "Lawn", 8),
+                    ("Raised beds", "Vegetables", 3),
+                    ("Courtyard", "Flowers", 5),
+                    ("Orchard", "Trees", 9),
+                ]
+            )
+        ],
+    )
+    garden = Garden(dict(settings, garden=cfg), {})
+    garden.forecast = {day(i): v for i, v in enumerate([4, 12, 5, 0, 1.5, 0, 0])}
+    garden.updated = now.isoformat()
+    garden.history.update({day(-i): v for i, v in enumerate([1, 0, 0, 4.8, 0, 2, 6.2])})
+    garden.rain.days.update({day(-i): round(163 + 33 * sin(i * 0.31)) for i in range(370)})
+    garden.store["predictions"] = {day(-i): v for i, v in enumerate([430, 0, 0, 1270, 0, 0, 950])}
+    garden.logs["3"] = dict(last=stamp - 86400)
+    for name, value, unit in [("rain", 1, "mm"), ("outlet", 95, "L")] + [
+        (f"soil{i}", n, "%") for i, n in enumerate([28, 25, 64, 32])
+    ]:
+        states["sensor." + name] = SimpleNamespace(
+            state=str(value), attributes={"unit_of_measurement": unit}, last_reported=now
+        )
+    garden.sample(states, now, reserves, meter)
     return dict(
+        garden=dict(garden.data, canLog=True),
         reserves=reserves.summary(meter, now),
         billing=bill(meter, settings, today),
         timeline=journal.summary(now),
@@ -160,7 +216,7 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.7.0">',
+            '<link rel="stylesheet" href="${root}water.css?v=0.8.0">',
             "<style>" + css + "</style>",
         )
         + """
@@ -192,6 +248,11 @@ mock.manual=[];mock.subscriptions=[];
 mock.billing=samples.billing;
 mock.timeline=samples.timeline;
 function scenario(mode){
+    mock.garden=structuredClone(samples.garden);
+    if(mode!=="normal"){
+        mock.garden.space=null;mock.garden.tanks=[];
+        for(const r of mock.garden.roofs)r.tank=null;
+    }
     if(mode==="card"){
         mock.reserves=null;mock.plans=[];mock.checks=[];
         return;
@@ -259,7 +320,7 @@ themePicker.onchange=()=>{
     card.setConfig({...card.c,theme:themePicker.value==="midnight"?"midnight":"ha",tab:card.tab});
 };
 card.setConfig({type:"custom:water-watch-za",capacity:5000,average:"sensor.average",tank:"sensor.tank",leak:"binary_sensor.leak",pressure:"sensor.pressure",usage:"sensor.usage",flow:"sensor.flow"});
-card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="log_start")mock.manual.unshift({place:m.place,start:Math.floor(Date.now()/1000),end:null});if(m.action==="log_end")mock.manual.find(x=>x.place===m.place&&!x.end).end=Math.floor(Date.now()/1000);if(m.action==="save")Object.assign(mock,{subscriptions:m.places,phone:m.phone,events:m.events,schedule:m.schedule,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{subscriptions:[],phone:null,events:[],schedule:{},following:[]});return mock}};
+card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="watered")Object.assign(mock.garden.zones.find(z=>z.key===m.zone),{reason:"Recently watered",last:Date.now()/1000,action:"skip",suggested:null});if(m.action==="test")return {demo:true};if(m.action==="log_start")mock.manual.unshift({place:m.place,start:Math.floor(Date.now()/1000),end:null});if(m.action==="log_end")mock.manual.find(x=>x.place===m.place&&!x.end).end=Math.floor(Date.now()/1000);if(m.action==="save")Object.assign(mock,{subscriptions:m.places,phone:m.phone,events:m.events,schedule:m.schedule,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{subscriptions:[],phone:null,events:[],schedule:{},following:[]});return mock}};
 const layoutEditor=document.querySelector("water-watch-za-editor");
 layoutEditor.hass=card.h;
 layoutEditor.setConfig(card.c);
@@ -311,6 +372,15 @@ if __name__ == "__main__":
                 page.locator('[data-a="watchmap"]').click()
                 page.set_viewport_size({"width": 690, "height": 950})
             if name == "home":
+                page.locator('nav [data-a="tab:garden"]').click()
+                page.mouse.move(0, 0)
+                page.locator("ha-card").screenshot(path=ROOT / "docs/harvest.png")
+                page.set_viewport_size({"width": 390, "height": 840})
+                for area in ("zones", "savings"):
+                    page.locator(f'[data-a="garden:{area}"]').click()
+                    page.mouse.move(0, 0)
+                    page.locator("ha-card").screenshot(path=ROOT / f"docs/{area}.png")
+                page.locator('nav [data-a="tab:home"]').click()
                 page.set_viewport_size({"width": 390, "height": 840})
                 for section in ("tanks", "costs", "history"):
                     page.locator(f'[data-a="water:{section}"]').click()

@@ -13,6 +13,10 @@ PARALLEL_UPDATES = 0
 async def async_setup_entry(hass, entry, async_add_entities):
     rt = entry.runtime_data
     conditions = []
+    if rt.supports("watering"):
+        conditions.append(Condition(rt, "watering", "Irrigation recommended", "sprinkler"))
+    if rt.supports("rain_delay"):
+        conditions.append(Condition(rt, "rain_delay", "Rain delay recommended", "weather-rainy"))
     if rt.leaks:
         conditions.append(Condition(rt, "possible_leak", "Possible leak", "pipe-leak"))
     if rt.meter and rt.meter.target:
@@ -46,6 +50,8 @@ class Condition(BinarySensorEntity):
 
     @property
     def is_on(self):
+        if self.unique_id in ("watering", "rain_delay"):
+            return self.rt.garden.values.get(self.unique_id)
         if self.unique_id == "possible_leak":
             return self.rt.leaks.alarm if self.rt.leaks.rate is not None else None
         if self.unique_id == "supply_interruption":

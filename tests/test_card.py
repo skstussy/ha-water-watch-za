@@ -117,7 +117,7 @@ def test_card(tmp_path):
         p.evaluate(
             """() => {mock.city=false;mock.provinceName="Gauteng";mock.feeds={province:mock.feeds.province};card.paint()}"""
         )
-        assert p.locator("nav button").count() == 5
+        assert p.locator("nav button").count() == 6
         click("tab:work")
         assert "Log interruption" in p.locator("main").inner_text()
         click("tab:map")

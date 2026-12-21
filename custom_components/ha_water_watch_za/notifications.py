@@ -13,7 +13,7 @@ from homeassistant.util import slugify
 
 from .analytics import SAST
 from .config_flow import vol
-from .const import ALERTS, DOMAIN, TRIGGERS
+from .const import ALERTS, DOMAIN, GARDEN_TRIGGERS, TRIGGERS
 from .household import assess, reserve_text
 from .model import instant
 from .municipal import ENDPOINTS
@@ -75,6 +75,13 @@ def reserve_for(user, rt, now):
     return None
 
 
+def garden_allowed(user, rt):
+    return bool(
+        rt.garden
+        and all(user.permissions.check_entity(eid, POLICY_READ) for eid in rt.garden.sources)
+    )
+
+
 def household_details(user, rt, now):
     reserve = reserve_for(user, rt, now)
     plans = []
@@ -84,6 +91,7 @@ def household_details(user, rt, now):
                 plans.append(plan)
         plans.sort(key=lambda item: instant(item["start"]))
     return dict(
+        garden=dict(rt.garden.data, canLog=user.is_admin) if garden_allowed(user, rt) else None,
         reserves=reserve,
         plans=plans,
         billing=rt.billing if can_read(user, rt, "usage_meter") else None,
@@ -122,6 +130,8 @@ def reserve_note(reserve, plan=None):
 def can_alert(user, rt, kind):
     if not rt.supports(kind):
         return False
+    if kind in GARDEN_TRIGGERS:
+        return garden_allowed(user, rt)
     if kind == "budget":
         return can_read(user, rt, "usage_meter")
     if kind in ("tank_low", "tank_critical", "preparedness"):
@@ -192,7 +202,11 @@ def message(k, r):
             "message": f"{r['area']} · {r['title']}\nStart {local(r['start'])} · #{r['id']}",
         }
     title = "Water Watch ZA · " + TRIGGERS[k]
-    if k in ("tank_low", "tank_critical"):
+    if k == "overflow":
+        body = f"{r['date']} · About {r['litres']:g} L may overflow across connected tanks. Check available space."
+    elif k in ("rain_delay", "watering"):
+        body = ", ".join(r["zones"]) + ". Check local watering rules."
+    elif k in ("tank_low", "tank_critical"):
         body = f"{r['name']} · {r['percent']:g}% · {r['litres']} L remaining."
     elif k == "budget":
         body = f"Estimated cycle cost R{r['cost']:.2f} · Budget R{r['limit']:.2f}."
@@ -304,8 +318,9 @@ async def send(hass, runtime, events, *, recipient=None, now=None):
     {
         vol.Required("type"): DOMAIN + "/dashboard",
         vol.Optional("action", default="read"): vol.In(
-            ("read", "save", "off", "test", "log_start", "log_end")
+            ("read", "save", "off", "test", "log_start", "log_end", "watered")
         ),
+        vol.Optional("zone"): str,
         vol.Optional("phone"): str,
         vol.Optional("places"): [str],
         vol.Optional("place"): str,
@@ -357,6 +372,16 @@ async def handle(hass, connection, msg):
         for r in logs.get(user.id, [])
         if r["place"] in place_ids | {"home"} and (r["end"] is None or r["end"] >= now - 90 * 86400)
     ]
+    if msg["action"] == "watered":
+        zone = msg.get("zone")
+        if not user.is_admin or not garden_allowed(user, rt) or zone not in rt.garden.logs:
+            connection.send_error(
+                msg["id"], "invalid_choice", "Check zone and administrator access."
+            )
+            return
+        rt.garden.logs[zone]["last"] = int(now)
+        rt.check_usage(datetime.now(UTC), tick=True)
+        rt.analytics_store.async_delay_save(lambda: rt.analytics, 1)
     if msg["action"] in ("log_start", "log_end"):
         key = msg.get("place", "home")
         active = next((r for r in manual if r["place"] == key and r["end"] is None), None)

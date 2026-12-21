@@ -220,6 +220,67 @@ The **My water** panel multiplies capacity by the tank fraction and divides by d
 
 <img src="home.png" width="560" alt="Example household water reserve and sensor readings">
 
+## Rain and Garden
+
+In **Settings → Devices & services → Water Watch ZA → Configure**, select **Rain & Garden**. On first setup, select **Set up or edit Rain & Garden**. All features are optional across South Africa. After saving, open **Garden** in the dashboard. Home Assistant colours remain the default. The card editor also offers Midnight.
+
+### Estimate roof collection
+
+1. Select a Home Assistant weather entity that provides daily precipitation amounts. Probability alone cannot tell you how much water to expect. This is separate from the Cape Town dam forecast.
+2. Optionally choose a rain gauge reporting the total since midnight SAST in mm or inches. The Harvest panel keeps the last seven daily readings. A dash means the reading was unavailable.
+3. Set the number of roof sections, up to 12. Choose **Estimate collection only** or route each section to one [shared tank](#manage-shared-tanks). To split a roof, use a separate section for each gutter catchment. Multiple sections may feed one tank.
+4. Choose the horizontal area in m², efficiency as a percentage, and first flush in litres. A 200 m² roof at 85% with 12 mm of rain yields 2,040 L before first flush. Diverting 20 L leaves 2,020 L of potential collection. The model deducts this loss once per wet day and never goes below zero.
+
+**Garden → Harvest** shows up to seven days. Tap a bar or chart point to see the selected day’s roof contributions and end-of-day levels. Potential collection covers the full day, including roofs without a tank. For today’s tank projection, the gauge deducts the estimated amount already collected. Without a current gauge reading, earlier rain could be counted again.
+
+<img src="harvest.png" width="520" alt="Interactive rain and tank projections with roof destinations">
+
+### Read a tank projection
+
+Choose a tank or **All**. Only tanks connected to roof sections appear. Each tank takes rain up to its own capacity before estimated daily use. Excess counts as potential overflow. The model assumes no transfers between tanks. Today uses the fraction of the day remaining. The first refill and empty dates are estimates within this forecast window.
+
+Set **Expected use from connected tanks** in L/day. Seven complete days from the rainwater outlet meter take precedence over this setting. The model splits demand in proportion to tank capacity. Enter zero for a collection-only estimate before a usage history is available. A missing forecast or tank level stops the affected projection. Forecast rain never increases the emergency reserve used for interruption planning.
+
+**Refill history** compares the last prediction made the preceding day with measured increases across connected tanks. It needs a tank reading in every hour of the observed day. The same two percentage point threshold as the Tanks panel applies. Other supply sources, small refills and use during rain affect this comparison.
+
+### Get watering advice
+
+Choose up to 12 zones. For each, set a name, planting type, permitted weekdays, minimum interval and water required in mm. These are your targets. Choose an optional moisture sensor reporting a percentage and set the threshold to skip watering. The watering indicator can be a switch, binary sensor, input boolean or valve. Water Watch only reads it. An administrator can also choose **Log watering now** to record a completed watering for the shared zone.
+
+**Garden → Zones** checks the allowed days, last watering, measured rain over the chosen interval and soil moisture. It subtracts rain already measured today from the daily forecast before allowing for expected rain. If the remaining rain covers the need, the zone shows **Wait for rain**. Missing configured inputs can pause advice. Without a gauge only forecast rain is considered. Without weather, advice uses the available schedule and readings. Review municipal rules and times yourself. The Cape Town restriction level appears when available.
+
+<img src="zones.png" width="340" alt="Garden zones with different watering recommendations and last watering">
+
+### Track rainwater savings
+
+- Under **Consumption and billing**, select a meter measuring municipal water only. Enter your inclusive water tariff blocks and cycle start for rand estimates.
+- Under **Rain & Garden**, choose a separate outlet meter measuring harvested water that replaces mains use. It must exclude mains top-ups and water that would otherwise go unused. Choose a daily reset at midnight SAST or enable running total. Both meters accept litres, kL or m³. Changing a meter or its mode starts a new series.
+- Optionally set monthly and annual water-saving targets in litres, and enter the installation cost in rand. Zero disables each option.
+
+**Garden → Savings** shows the metered rainwater share of total use for the current calendar month. Tap a month in the 12-month chart to review its recorded amounts. The calculation compares the water charge for mains use with the charge if that month's rainwater use had also come from the mains, tracking each billing cycle across month boundaries. It uses the current tariff for the whole history and excludes fixed and sanitation charges. Forecasts, tank rises and stored water earn no savings.
+
+Gaps in either meter suspend pricing until the next complete billing period begins. The dashboard labels partial records. Full-month sensors need coverage from the first day through today. Annualised savings use at least 30 priced days this calendar year and assume similar use across 365 days. Simple payback divides the installation cost by that estimate. It excludes operating costs, maintenance and seasonal variation.
+
+<img src="savings.png" width="340" alt="Monthly savings, targets and simple payback">
+
+### Use Rain and Garden alerts and entities
+
+Use the bell to subscribe to **Tank overflow forecast**, **Garden watering recommended** or **Delay watering for rain**. Overflow considers today and tomorrow, once per forecast date. The two zone alerts group qualifying zones once per type per day from 07:00 SAST. Personal quiet hours apply. The same conditions are available as device triggers.
+
+| Entity | Reading |
+| --- | --- |
+| Forecast rainfall today | mm at home |
+| Expected rainwater collection today | L after efficiency and first flush |
+| Available tank capacity | L free in connected tanks |
+| Predicted overflow in seven days | L when all seven days are known |
+| Rainwater used this month | L metered |
+| Estimated monthly rainwater savings | ZAR |
+| Water independence | % of demand supplied by rainwater |
+| Irrigation recommended | On if any zone needs watering |
+| Rain delay recommended | On if any zone should wait for rain |
+
+The two binary sensors can both be on for different zones. View individual recommendations before acting. Entities appear as their inputs are configured. Review permissions for these shared entities. Dashboard details and phone delivery require read access to the configured inputs. To remove Rain & Garden and its local history, clear **Enable Rain & Garden** and save. Lowering counts removes the last items.
+
 ## Rainfall
 
 For Cape Town, choose **Configure → Cape Town → Seven-day dam rainfall outlook**. This optional feature is off by default. It requests six public coordinates together every six hours. Use **Dams** or tap a dam on the local map. Each column shows the forecast for a calendar day in SAST. These are model estimates near each dam. Catchment-wide rainfall, runoff and changes to storage require additional data.
@@ -280,7 +341,8 @@ Tap the source count next to the bell for the last successful checks, polling in
 | Cape Town dams | 6 hours | 1–24 hours |
 | Restrictions | 12 hours | 1–24 hours |
 | DWS weekly report | 24 hours | 6–48 hours |
-| Optional rain forecast | 6 hours | Fixed when enabled |
+| Home weather for Rain & Garden | 1 hour | Retry after 10 minutes on failure |
+| Optional dam rain forecast | 6 hours | Fixed when enabled |
 | City history | 24 hours | Fixed |
 | Additional municipal bulletins | 1 hour | Per enabled provider. eThekwini reads the index and up to four articles. |
 

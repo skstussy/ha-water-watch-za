@@ -264,3 +264,37 @@ def test_map_offsets_and_missing_notice_sources(page):
     page.evaluate("mock.feeds.unplanned=null;mock.feeds.planned=null;card.click('tab:work')")
     assert "No open incidents" not in page.locator("main").inner_text()
     assert "City incident feed unavailable" in page.locator("main").inner_text()
+
+
+def test_rain_garden(page):
+    page.locator('nav [data-a="tab:garden"]').click()
+    assert page.locator(".rg-chart button").count() == 7
+    page.locator('.rg-plot [data-a="rainDay:1"]').click()
+    assert "12 mm" in page.locator(".rg-sky").inner_text()
+    assert "Possible overflow" in page.locator(".rg-store").inner_text()
+    page.locator('[data-a="rainTank:0"]').click()
+    assert "5 000 L" in page.locator(".rg-store").inner_text().replace(chr(160), " ")
+    for width, theme in ((310, "light"), (370, "dark"), (690, "midnight")):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.select_option("#theme", theme)
+        for section in ("harvest", "zones", "savings"):
+            page.locator(f'[data-a="garden:{section}"]').click()
+            assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1"), (
+                width,
+                section,
+            )
+    page.locator('[data-a="saveMonth:0"]').click()
+    assert page.locator(".rg-money button").count() == 12
+    page.locator('[data-a="garden:zones"]').click()
+    assert page.locator(".rg-zone").count() == 4
+    assert page.locator('[data-status="delay"]').count() == 1
+    page.locator('[data-a="watered:0"]').click()
+    assert "Recently watered" in page.locator(".rg-zone").first.inner_text()
+    page.locator("[data-a=phone]").click()
+    group = page.get_by_role("group", name="Rain and garden alerts")
+    group.get_by_label("Tank overflow forecast").check()
+    page.locator("[data-a=save]").click()
+    assert page.evaluate("mock.events") == ["overflow"]
+    page.evaluate("mock.garden=null;card.paint()")
+    assert page.locator("nav button").count() == 5
+    assert page.evaluate("card.tab") == "overview"

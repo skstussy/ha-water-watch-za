@@ -1,6 +1,8 @@
 const root = "/ha_water_watch_za/",
   type = "ha_water_watch_za/dashboard";
 const icons = {
+  garden:
+    "M12 22v-9M12 17C4 17 3 12 3 8c6 0 9 3 9 9ZM12 13C12 6 15 3 22 3c0 7-3 10-10 10Z",
   overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   map: "m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17",
   work: "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 2v4m8-4v4M8 15h3m3 0h2",
@@ -26,6 +28,7 @@ const tabs = {
   work: "Outages",
   dams: "Dams",
   home: "My water",
+  garden: "Garden",
 };
 const sections = {
   storage: "Dam levels",
@@ -166,7 +169,7 @@ function chart(data) {
 }
 let suburbRequest;
 function loadSuburbs() {
-  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.7.0").then((r) =>
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.8.0").then((r) =>
     r.json(),
   ));
 }
@@ -363,7 +366,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.7.0"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.8.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     // Keep the input focused until a suggestion's click has been handled.
     this.el.addEventListener("pointerdown", (e) => {
@@ -1010,6 +1013,11 @@ class Water extends HTMLElement {
       this.tab = "dams";
     }
     if (cmd === "province") this.province = !this.province;
+    if (cmd === "garden") this.gardenArea = val;
+    if (cmd === "watered")
+      return this.request({ action: "watered", zone: val });
+    if (["rainDay", "rainTank", "saveMonth"].includes(cmd))
+      this[cmd] = Number(val);
     if (cmd === "water") {
       this.waterArea = val;
       this.tankIndex = null;
@@ -2213,6 +2221,174 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
     ${checks.map((c) => `<div class="line entry"><span>${esc(c.name)}<small>${esc(c.entity)}</small></span><span>${esc(c.value)}<small class="${c.error ? "attention" : "good"}">${esc(c.error || "OK")}</small></span></div>`).join("")}
     <small>Change shared sensors under Water Watch ZA → Configure.</small><button class="link" data-a="phone">Notifications and delivery times ${icon("arrow", 14)}</button></div>`;
   }
+  garden() {
+    const g = this.data.garden;
+    const menu = { harvest: "Harvest", zones: "Zones", savings: "Savings" };
+    const area =
+      this.gardenArea ||
+      (g.weather || g.gauge ? "harvest" : g.zones.length ? "zones" : "savings");
+    const body =
+      area === "zones"
+        ? this.zonePanel(g)
+        : area === "savings"
+          ? this.savingPanel(g.savings)
+          : this.harvestPanel(g);
+    return `<div class="garden"><div class="line"><strong>Rain &amp; Garden</strong><small>Home · SAST</small></div>
+      <div class="chips home-menu" role="group" aria-label="Rain and garden sections">${Object.entries(
+        menu,
+      )
+        .map(
+          ([k, label]) =>
+            `<button class="pill" data-a="garden:${k}" aria-pressed="${area === k}">${label}</button>`,
+        )
+        .join("")}</div>
+      ${g.error ? `<p class="warning">${esc(g.error)}</p>` : ""}${body}</div>`;
+  }
+  gardenSetup(text) {
+    return `<div class="panel"><strong>Set up Rain &amp; Garden</strong><p>${text} Open Water Watch ZA → Configure → Rain &amp; Garden.</p></div>`;
+  }
+  rainChart(rows, action, selected, prop, format) {
+    const peak = Math.max(1, ...rows.map((d) => d[prop] || 0));
+    return `<div class="rg-chart" style="--cols:${rows.length}">${rows
+      .map((row, i) => {
+        const v = row[prop],
+          label = row.date
+            ? date(row.date).slice(0, 6).trim()
+            : date(row.month + "-01").slice(2, 5);
+        return `<button data-a="${action}:${i}" aria-pressed="${i === selected}" aria-label="${label} · ${format(v)}">
+        ${rows.length === 7 ? `<b>${v == null ? "—" : Number(v.toFixed(1))}</b>` : ""}
+        <span><i style="height:${v == null ? 0 : v === 0 ? 1 : Math.max(4, (100 * v) / peak)}%"></i></span>
+        <small>${label}</small></button>`;
+      })
+      .join("")}</div>`;
+  }
+  harvestPanel(g) {
+    const i = this.rainDay ?? 0,
+      d = g.days[i],
+      rain = (v) => (v == null ? "—" : Number(v.toFixed(2)) + " mm");
+    const valid = g.days.filter((day) => day.mm != null);
+    const sum = (k) =>
+      valid.length ? valid.reduce((a, b) => a + b[k], 0) : null;
+    const heading =
+      valid.length === 7
+        ? "Next seven days"
+        : valid.length + " of 7 days available";
+    const chart = g.weather
+      ? `<div class="panel rg-sky"><div class="line"><div><small>${heading} · Rainfall</small><strong>${rain(sum("mm"))}</strong></div>
+      <div><small>Potential collection</small><strong>${g.roofs.length ? lit(sum("collection")) : "—"}</strong></div></div>
+      ${this.rainChart(g.days, "rainDay", i, "mm", rain)}
+      <div class="line"><b>${i === 0 ? "Today" : date(d.date)} · ${rain(d.mm)}</b><b>${lit(d.collection)}</b></div>
+      <small>Home forecast · ${g.updated ? date(g.updated, true) : "Waiting for weather"} · Tap a day</small>
+      </div>`
+      : this.gardenSetup(
+          "Select a weather entity with daily rainfall amounts.",
+        );
+    const routes = g.roofs.length
+      ? `<div class="panel"><strong>Roof to tank</strong>
+      ${g.roofs
+        .map(
+          (
+            r,
+          ) => `<div class="rg-route"><div>${icon("home")}<b>${esc(r.name)}</b></div>${icon("arrow", 16)}<div>${icon("drop")}${esc(r.tank || "Estimate only")}</div><b>${lit(r.amounts[i])}</b>
+        <small>${r.area} m² · ${r.efficiency}% efficiency · ${lit(r.flush)} first flush</small></div>`,
+        )
+        .join("")}</div>`
+      : g.weather
+        ? this.gardenSetup("Add roof sections to estimate collection.")
+        : "";
+    const history = g.gauge
+      ? `<div class="panel"><strong>Rain gauge</strong><p>Daily totals in mm · Today ${rain(g.actual)}</p><div class="rg-week">${g.history.map((h) => `<div><small>${date(h.date).slice(0, 6)}</small><b>${h.mm == null ? "—" : Number(h.mm.toFixed(1))}</b></div>`).join("")}</div></div>`
+      : "";
+    if (!g.tanks.length) return chart + routes + history;
+    const tank = g.tanks[this.rainTank],
+      series = tank ? tank.series : g.days,
+      cap = tank?.capacity ?? g.tanks.reduce((s, t) => s + t.capacity, 0);
+    const selected = series[i];
+    const first = (key) =>
+      series.findIndex((p) => (key === "level" ? p.level === 0 : p[key] > 0));
+    const when = (k) =>
+      first(k) < 0
+        ? series.some((p) => p.level == null)
+          ? "Unknown"
+          : "None in 7 days"
+        : date(g.days[first(k)].date).slice(0, 6);
+    const plot = series.map((p, n) => ({
+      ...p,
+      date: g.days[n].date,
+      percent: p.level == null ? null : (100 * p.level) / cap,
+    }));
+    const points = plot
+      .map((p, n) =>
+        p.percent == null ? null : [(n + 0.5) * 100, 106 - p.percent],
+      )
+      .filter(Boolean);
+    const projection = `<div class="panel rg-store">
+      <div class="line"><strong>Tank projection</strong><small>${lit(g.space)} free across tanks</small></div>
+      <div class="chips">${["All", ...g.tanks.map((t) => t.name)].map((name, n) => `<button class="pill" data-a="rainTank:${n - 1}" aria-pressed="${n === 0 ? !tank : n - 1 === this.rainTank}">${esc(name)}</button>`).join("")}</div>
+      <div class="rg-plot"><svg aria-hidden="true" viewBox="0 0 700 112" preserveAspectRatio="none"><path stroke="var(--edge)" d="M0 6h700M0 56h700M0 106h700" stroke-width="2" stroke-dasharray="5 6"/>
+      ${points.length ? `<polygon fill="currentColor" opacity=".12" points="50,106 ${points.join(" ")} ${points.at(-1)[0]},106"/><polyline points="${points.join(" ")}" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/>` : ""}</svg>
+      ${plot.map((p, n) => `<button data-a="rainDay:${n}" aria-pressed="${n === i}" aria-label="${date(p.date)} · ${lit(p.level)}">${p.percent != null ? `<i style="top:${(106 - p.percent) / 1.12}%"></i>` : ""}<small>${p.percent == null ? "—" : Math.round(p.percent) + "%"}</small></button>`).join("")}</div>
+      <div class="line"><b>${date(d.date).slice(0, 6)} · End of day</b><b>${lit(selected.level)} / ${lit(cap)}</b></div>
+      <div class="rg-pairs"><div><small>Captured</small>${lit(selected.captured)}</div><div><small>Overflow</small>${lit(selected.overflow)}</div>
+      <div><small>First refill</small>${when("captured")}</div><div><small>First empty</small>${when("level")}${first("level") < 0 ? "" : first("level") === 0 ? " · Today" : ` · in ${first("level")}d`}</div></div>
+      ${first("overflow") >= 0 ? `<p class="rg-warn">Possible overflow · ${when("overflow")} · ${lit(series[first("overflow")].overflow)}</p>` : ""}
+      <small>${lit(tank?.use ?? g.rate)}/day · ${g.measured ? "7-day rainwater use" : "Configured use"} · Rain before use. ${g.actual == null ? "Full daily forecast includes any earlier rain." : "Today excludes measured rain."}</small>
+      ${series.some((p) => p.level == null) ? "<p>Projection stops at a missing forecast or tank reading.</p>" : ""}</div>`;
+    const compare = `<div class="panel rg-compare"><strong>Refill history</strong><p>The previous day’s forecast compared with detected rises across connected tanks. Other fills and simultaneous use can affect readings.</p>
+    ${g.comparison.length ? `<div class="rg-three"><small>Day</small><small>Expected</small><small>Observed</small>${g.comparison.map((r) => `<span>${date(r.date).slice(0, 6)}</span><span>${lit(r.expected)}</span><span>${lit(r.observed)}</span>`).join("")}</div>` : "<small>Available after a forecast and a full day of monitoring.</small>"}</div>`;
+    return chart + projection + routes + history + compare;
+  }
+  zonePanel(g) {
+    if (!g.zones.length)
+      return this.gardenSetup("Add garden zones to get watering advice.");
+    const level = this.data.city && this.f.restriction?.level;
+    return `<div class="panel"><strong>Watering advice</strong>
+      <p>${level ? `Cape Town · ${esc(level)}. ` : ""}Check local restrictions and permitted times. No equipment is controlled.</p>
+      <small>${g.weather ? "Rain forecast today · " + (g.days[0].mm == null ? "Unavailable" : g.days[0].mm + " mm") : "No forecast selected"} · ${g.gauge ? "Measured today " + (g.actual == null ? "—" : g.actual + " mm") : "No rain gauge"}</small></div>
+      <div class="rg-zones">${g.zones
+        .map(
+          (z) => `<section class="panel rg-zone" data-status="${z.action}">
+      <div class="line"><strong>${esc(z.name)}</strong><small>${esc(z.kind)}</small></div>
+      <b>${icon({ water: "drop", skip: "check", unknown: "alert" }[z.action] || "clock")}${esc(z.reason)}${z.suggested == null ? "" : " · " + z.suggested + " mm"}</b>
+      ${z.moisture != null ? `<div class="line"><small>Soil moisture</small><b>${pct(z.moisture)}</b></div><div class="rg-meter"><i style="width:${bound(z.moisture)}%"></i><u style="left:${z.target}%"></u></div><small>Skip at ${z.target}% or above</small>` : ""}
+      <p>${z.need} mm every ${z.interval === 1 ? "day" : z.interval + " days"}${z.recent == null ? "" : " · " + z.recent + " mm recorded"}<br>${z.weekdays.length === 7 ? "Every day" : z.weekdays.map((k) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][k]).join(" · ")}</p>
+      <small>Last watered · ${z.last ? stampDate(z.last) : "No record"}</small>
+      ${g.canLog && z.action !== "active" ? `<button class="link" data-a="watered:${esc(z.key)}">Log watering now</button>` : ""}</section>`,
+        )
+        .join("")}</div>`;
+  }
+  savingPanel(s) {
+    if (!s)
+      return this.gardenSetup(
+        "Choose a meter that measures rainwater used in place of mains water.",
+      );
+    const i = this.saveMonth ?? 11,
+      m = s.months[i],
+      metric = s.tariffs ? "saved" : "litres";
+    const complete = m.days === m.elapsed,
+      priced = m.priced === m.elapsed;
+    const progress = (label, amount, goal) =>
+      goal
+        ? `<p>${label} · ${lit(amount)} of ${lit(goal)}</p><div class="rg-meter"><i style="width:${bound((100 * (amount || 0)) / goal)}%"></i></div>`
+        : "";
+    return `<div class="panel rg-balance"><div class="rg-gauge" style="--progress:${s.independence ?? 0}%"><strong>${pct(s.independence)}</strong></div>
+    <div><strong>Water independence</strong><small>Rainwater share this month</small>
+      <p>Rainwater · ${lit(s.months[11].litres)}<br>Mains · ${lit(s.months[11].municipal)}</p></div></div>
+    ${!s.mains || !s.tariffs ? "<p>Configure a mains-only consumption meter and tariff blocks to estimate savings.</p>" : ""}
+    <div class="panel rg-money"><strong>${s.tariffs ? "Estimated savings · R" : "Rainwater used · L"}</strong>
+      ${this.rainChart(s.months, "saveMonth", i, metric, s.tariffs ? rand : lit)}
+      <div class="line"><b>${date(m.month + "-01").slice(2)}</b><b>${rand(m.saved)}</b></div>
+      <div class="rg-pairs"><div><small>Rainwater used</small>${lit(m.litres)}</div><div><small>Mains used</small>${lit(m.municipal)}</div></div>
+      ${complete && priced ? "" : `<small>Partial records · ${m.days}/${m.elapsed} days metered · ${m.priced} priced</small>`}
+      ${progress("Monthly target", m.litres, s.monthGoal)}
+    </div>
+    <div class="panel"><strong>Year to date</strong><div class="rg-pairs">
+    <div><small>Rainwater used</small>${lit(s.yearLitres)}</div><div><small>Estimated savings</small>${rand(s.yearSaved)}</div>
+    <div><small>Annualised</small>${rand(s.annual)}</div><div><small>Simple payback</small>${s.payback == null ? "—" : s.payback + " years"}</div></div>
+    <small>${s.yearDays}/${s.yearElapsed} days metered · ${s.yearPriced} priced</small>
+    ${progress("Annual target", s.yearLitres, s.yearGoal)}
+    <p>Only metered rainwater replacing mains use counts. Estimates apply current water rates and exclude fixed and sanitation charges. Annual estimates need 30 priced days.</p></div>`;
+  }
   home() {
     const area = this.waterArea || "use";
     const options = {
@@ -2271,6 +2447,9 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       ...(this.follow ? [this.follow] : []),
     ]);
     const incidentKeys = ["overdue", "incident_resolved"];
+    const gardenKeys = ["overflow", "watering", "rain_delay"].filter(
+      (k) => d.labels[k],
+    );
     const householdKeys = [
       "household",
       "recovery",
@@ -2332,9 +2511,15 @@ ${
 <small>Uses the monitors configured in Home Assistant.${d.reserves ? " Shared tanks take priority for reserve estimates." : d.labels.household && this.c.tank ? " Pressure alerts include this card’s tank level and available reserve estimate." : ""}</small>`
     : ""
 }
+${gardenKeys.length ? `<div class="panel" role="group" aria-label="Rain and garden alerts"><strong>Rain &amp; Garden</strong>${gardenKeys.map((k) => choice([k, d.labels[k]])).join("")}<small>Overflow for today or tomorrow. Zone advice from 07:00 SAST. Quiet hours apply.</small></div>` : ""}
 <h4>${d.city ? "Other local and city alerts" : "Provincial alerts"}</h4>
 ${Object.entries(d.labels)
-  .filter(([k]) => !householdKeys.includes(k) && !incidentKeys.includes(k))
+  .filter(
+    ([k]) =>
+      !gardenKeys.includes(k) &&
+      !householdKeys.includes(k) &&
+      !incidentKeys.includes(k),
+  )
   .map(choice)
   .join("")}
 </form>`;
@@ -2385,7 +2570,9 @@ ${
     }
     this.now = Date.now();
     this.f = d.feeds;
-    let views = visibleKeys(this.c, "tabs");
+    let views = visibleKeys(this.c, "tabs").filter(
+      (k) => k !== "garden" || d.garden,
+    );
     if (!views.length) views = ["overview"];
     this.views = views;
     if (!views.includes(this.tab)) {
@@ -2422,7 +2609,7 @@ ${
   this.c.compact && !this.expanded
     ? this.compact()
     : `${this.c.compact ? '<button class="link" data-a="expand">Collapse</button>' : ""}<nav ${views.length === 1 ? "hidden" : ""}>${views.map((k) => `<button data-a="tab:${k}" aria-pressed="${this.tab === k}">${icon(k)}${tabs[k]}</button>`).join("")}</nav>
-<main>${this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.tab === "work" ? this.outageCentre() : this.noticeView()}</main>`
+<main>${this.tab === "garden" ? this.garden() : this.tab === "overview" ? this.overview() : this.tab === "home" ? this.home() : this.tab === "dams" ? this.dams() : this.tab === "work" ? this.outageCentre() : this.noticeView()}</main>`
 }
 <footer>${d.city ? 'City of Cape Town · <a target="_blank" rel="noopener" href="https://www.waterdashboard.co.za/">Water Dashboard</a> · ' : ""}<a href="https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx" target="_blank" rel="noopener">DWS</a> · SAST</footer>
 ${this.overlay ? this.popup() : ""}</div>`;

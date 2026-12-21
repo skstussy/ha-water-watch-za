@@ -600,3 +600,130 @@ async def test_locations_calendar_and_private_logs(hass, hass_ws_client, hass_ad
         await hass.async_block_till_done(wait_background_tasks=True)
         assert not await query(now, now + timedelta(days=1))
         assert await entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("enable_custom_integrations")
+async def test_rain_garden(hass, hass_ws_client, hass_admin_user):
+    from types import SimpleNamespace
+
+    from homeassistant.core import SupportsResponse
+
+    from custom_components.ha_water_watch_za.analytics import SAST
+    from custom_components.ha_water_watch_za.notifications import household_details
+
+    async def read(self, source, options, point):
+        return {"date": "2026-12-12", "percent": 61, "dams": []}
+
+    phone = MockConfigEntry(
+        domain="mobile_app", data={"device_name": "Garden", "user_id": hass_admin_user.id}
+    )
+    phone.add_to_hass(hass)
+    received = []
+
+    async def notify(call):
+        received.append(call.data)
+
+    hass.services.async_register("notify", "mobile_app_garden", notify)
+    rain = [2, 12, 0, 0, 0, 0, 0]
+
+    async def local_forecast(call):
+        assert call.data["type"] == "daily"
+        return {
+            "weather.home": {
+                "forecast": [
+                    dict(
+                        datetime=(datetime.now(SAST).date() + timedelta(days=i)).isoformat(),
+                        precipitation=n,
+                    )
+                    for i, n in enumerate(rain)
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather", "get_forecasts", local_forecast, supports_response=SupportsResponse.ONLY
+    )
+    hass.states.async_set("weather.home", "rainy", {"precipitation_unit": "mm"})
+    for name, val, unit in [
+        ("tank", 50, "%"),
+        ("soil", 12, "%"),
+        ("mains", 300, "L"),
+        ("rain", 100, "L"),
+    ]:
+        hass.states.async_set("sensor." + name, str(val), {"unit_of_measurement": unit})
+    entries = hass.config_entries
+    with patch("custom_components." + DOMAIN + ".providers.Client.read", read):
+        flow = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+
+        async def submit(**kw):
+            return await entries.flow.async_configure(flow["flow_id"], kw)
+
+        await submit(region="G")
+        await submit(tank_count=1, consumption=True, edit_garden=True)
+        await submit(typical_use=0)
+        await submit(entity="sensor.tank", capacity=1000)
+        await submit(usage_meter="sensor.mains", costs=True)
+        await submit(blocks=1)
+        assert (await submit(rate=30))["step_id"] == "garden"
+        assert "weather" in (await submit(roof_count=1))["errors"]
+        assert "rain_meter" in (await submit(rain_meter="sensor.mains"))["errors"]
+        await submit(weather="weather.home", roof_count=1, zone_count=1, rain_meter="sensor.rain")
+        await submit(area=200, tank="sensor.tank")
+        assert "weekdays" in (await submit(weekdays=[]))["errors"]
+        assert (await submit(soil="sensor.soil", name="Herbs"))["step_id"] == "review"
+        entry = (await submit(action="save"))["result"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        rt = entry.runtime_data
+        assert rt.garden.values["overflow"] == 1880
+        assert rt.value("collection") == 340
+        reg = er.async_get(hass)
+
+        def entity(key, platform="sensor"):
+            return hass.states.get(reg.async_get_entity_id(platform, DOMAIN, key))
+
+        for key in (
+            "collection",
+            "local_rain",
+            "headroom",
+            "overflow",
+            "rain_used",
+            "rain_savings",
+            "independence",
+        ):
+            assert entity(key)
+        assert entity("watering", "binary_sensor").state == "on"
+        assert entity("rain_delay", "binary_sensor").state == "off"
+        restricted = SimpleNamespace(permissions=SimpleNamespace(check_entity=lambda *a: False))
+        assert household_details(restricted, rt, datetime.now(UTC))["garden"] is None
+        client = await hass_ws_client(hass)
+        cmd = {"type": DOMAIN + "/dashboard"}
+        await client.send_json(dict(cmd, id=1))
+        data = (await client.receive_json())["result"]
+        assert "overflow" in data["labels"]
+        zone = data["garden"]["zones"][0]
+        assert zone["name"] == "Herbs"
+        await client.send_json(dict(cmd, id=2, action="watered", zone=zone["key"]))
+        assert (await client.receive_json())["result"]["garden"]["zones"][0]["action"] == "skip"
+        await client.send_json(
+            dict(cmd, id=3, action="save", phone=phone.entry_id, events=["overflow"])
+        )
+        assert (await client.receive_json())["success"]
+        rain[0] = 6
+        await rt.refresh_weather()
+        await rt.refresh_weather()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(received) == 1 and "520 L" in received[0]["message"]
+        rain.clear()
+        await rt.refresh_weather()
+        assert rt.garden.data["error"] and entity("overflow").state == "unknown"
+        opts = await entries.options.async_init(entry.entry_id)
+
+        async def configure(**kw):
+            return await entries.options.async_configure(opts["flow_id"], kw)
+
+        await configure(region="G", section="garden")
+        await configure(enabled=False)
+        await configure(action="save")
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert "garden" not in entry.options and entry.options["tiers"] == entry.data["tiers"]
+        assert await entries.async_unload(entry.entry_id)

@@ -43,20 +43,25 @@ def cost(litres, options):
     )
 
 
+def cycle_boundary(today, options, offset):
+    year, m = divmod(today.year * 12 + today.month - 1 + offset, 12)
+    return today.replace(
+        year=year,
+        month=m + 1,
+        day=min(int(options.get("billing_day", 1)), monthrange(year, m + 1)[1]),
+    )
+
+
+def cycle_start(today, options):
+    boundary = cycle_boundary(today, options, 0)
+    return cycle_boundary(today, options, -1) if boundary > today else boundary
+
+
 def bill(meter, options, today):
     if not meter or not options.get("tiers"):
         return None
-
-    def boundary(offset):
-        year, m = divmod(today.year * 12 + today.month - 1 + offset, 12)
-        return today.replace(
-            year=year,
-            month=m + 1,
-            day=min(int(options.get("billing_day", 1)), monthrange(year, m + 1)[1]),
-        )
-
-    offset = -1 if boundary(0) > today else 0
-    start, stop = boundary(offset), boundary(offset + 1)
+    start = cycle_start(today, options)
+    stop = cycle_boundary(start, options, 1)
     keys = [(today - timedelta(days=i)).isoformat() for i in range((today - start).days + 1)]
     volume = sum(meter.days.get(k, 0) for k in keys)
     complete = meter.current is not None and all(
@@ -87,6 +92,8 @@ def bill(meter, options, today):
 def sensor_check(state, kind, now):
     if not state or state.state in ("unknown", "unavailable", ""):
         return "Unavailable"
+    if kind == "weather":
+        return None
     if kind == "irrigation":
         return (
             None
@@ -94,7 +101,13 @@ def sensor_check(state, kind, now):
             else "Unexpected state"
         )
     unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
-    units = {"tank": {"%"}, "usage_meter": VOLUME, "supply_pressure": BAR, "supply_flow": LPM}
+    units = {
+        "gauge": {"mm", "in"},
+        "tank": {"%"},
+        "usage_meter": VOLUME,
+        "supply_pressure": BAR,
+        "supply_flow": LPM,
+    }
     if unit not in units[kind]:
         return "Expected %" if kind == "tank" else "Unsupported unit"
     try:
@@ -103,7 +116,7 @@ def sensor_check(state, kind, now):
         return "Invalid reading"
     if not isfinite(value) or value < 0 or (kind == "tank" and value > 100):
         return "Out of range"
-    limit = {"tank": 1440, "supply_flow": 5}.get(kind, 30)
+    limit = {"gauge": 1440, "tank": 1440, "supply_flow": 5}.get(kind, 30)
     if now - state.last_reported > timedelta(minutes=limit):
         return "Stale reading"
     return None
@@ -122,6 +135,19 @@ def diagnostics(options, states, now, allowed=lambda eid: True):
         if options.get(k)
     ]
     sources.extend(("tank", t["entity"], t["name"]) for t in options.get("tanks", []))
+    garden = options.get("garden", {})
+    for key, kind, label in (
+        ("weather", "weather", "Home forecast"),
+        ("gauge", "gauge", "Rain today"),
+        ("rain_meter", "usage_meter", "Rainwater use"),
+    ):
+        if garden.get(key):
+            sources.append((kind, garden[key], label))
+    for zone in garden.get("zones", []):
+        if zone.get("soil"):
+            sources.append(("tank", zone["soil"], zone["name"] + " soil"))
+        if zone.get("watering"):
+            sources.append(("irrigation", zone["watering"], zone["name"] + " watering"))
     for kind, eid, label in sources:
         if not allowed(eid):
             continue

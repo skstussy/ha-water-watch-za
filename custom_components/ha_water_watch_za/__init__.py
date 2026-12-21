@@ -6,7 +6,8 @@ from functools import partial
 from pathlib import Path
 
 from .analytics import SAST, LeakWatch, Meter
-from .const import DOMAIN, INTERVALS, NAME, PROVINCES
+from .const import DOMAIN, GARDEN_TRIGGERS, INTERVALS, NAME, PROVINCES
+from .garden import Garden, forecast_days
 from .household import SupplyMonitor, assess, local_context
 from .model import Transitions, instant
 from .municipal import ENDPOINTS, place_changes, places_view
@@ -39,7 +40,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"/{DOMAIN}", str(Path(__file__).parent / "www"), False)]
     )
-    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.7.0")
+    add_extra_js_url(hass, f"/{DOMAIN}/water-watch.js?v=0.8.0")
     hass.data[DOMAIN] = hass.data.pop(DOMAIN + "_setup", None) or Client(
         async_get_clientsession(hass)
     )
@@ -69,6 +70,9 @@ class Runtime:
         self.reserves = None
         self.timeline = None
         self.billing = None
+        self.garden = None
+        self.weather_due = None
+        self.fetching = False
         self.leaks = (
             LeakWatch(self.options)
             if self.options.get("leak_watch") and self.options.get("supply_flow")
@@ -77,6 +81,13 @@ class Runtime:
         self.monitor = SupplyMonitor(self.options) if self.options.get("supply_pressure") else None
 
     def supports(self, kind):
+        if kind in GARDEN_TRIGGERS:
+            if not self.garden:
+                return False
+            cfg = self.garden.cfg
+            if kind == "overflow":
+                return any(r["tank"] != "none" for r in cfg["roofs"])
+            return bool(cfg["zones"] and (kind == "watering" or cfg.get("weather")))
         if kind == "place":
             return bool(self.options.get("places"))
         if kind == "budget":
@@ -96,6 +107,8 @@ class Runtime:
         return c.data if c and c.last_update_success else None
 
     def value(self, key):
+        if self.garden and key in self.garden.values:
+            return self.garden.values[key]
         if key == "assessment":
             return assess(
                 self.monitor,
@@ -312,6 +325,45 @@ class Runtime:
             self.revision += 1
             async_dispatcher_send(self.hass, DOMAIN + "_updated")
 
+    async def refresh_weather(self):
+        """Read only the configured Home Assistant provider. Do not block setup."""
+        from asyncio import timeout
+
+        from homeassistant.exceptions import HomeAssistantError
+
+        garden = self.garden
+        eid = garden.cfg["weather"]
+        try:
+            async with timeout(30):
+                result = await self.hass.services.async_call(
+                    "weather",
+                    "get_forecasts",
+                    {"entity_id": eid, "type": "daily"},
+                    blocking=True,
+                    return_response=True,
+                )
+            state = self.hass.states.get(eid)
+            if not state or state.state in ("unknown", "unavailable"):
+                raise ValueError
+            days = forecast_days(
+                result[eid]["forecast"],
+                state.attributes.get("precipitation_unit"),
+                datetime.now(SAST).date(),
+            )
+            if not any(v is not None for v in days.values()):
+                raise ValueError
+            garden.forecast = days
+            garden.updated = datetime.now(UTC).isoformat()
+            garden.error = None
+        except (HomeAssistantError, TimeoutError, ValueError, TypeError, KeyError, AttributeError):
+            garden.forecast = {}
+            garden.error = "Daily rain amounts unavailable. Check your weather entity."
+        finally:
+            self.fetching = False
+        now = datetime.now(UTC)
+        self.weather_due = now + timedelta(minutes=10 if garden.error else 60)
+        self.check_usage(now, tick=True)
+
     def check_usage(self, now, *, tick=False):
         from homeassistant.helpers.dispatcher import async_dispatcher_send
 
@@ -350,9 +402,26 @@ class Runtime:
             flow_changed = flow_changed or old_levels != [r["percent"] for r in self.reserves.rows]
         if self.timeline:
             self.timeline.sample(now, self.monitor, self.leaks, self.get("unplanned"))
-        if tick and (self.timeline or self.reserves or self.meter):
+        if self.garden:
+            if (
+                self.garden.cfg.get("weather")
+                and not self.fetching
+                and (not self.weather_due or now >= self.weather_due)
+            ):
+                self.fetching = True
+                self.entry.async_create_background_task(
+                    self.hass, self.refresh_weather(), "Home rainfall"
+                )
+            old = self.garden.data
+            self.dispatch(self.garden.sample(states, now, self.reserves, self.meter))
+            flow_changed = flow_changed or old != self.garden.data
+        if tick and (self.timeline or self.reserves or self.meter or self.garden):
             self.analytics_store.async_delay_save(lambda: self.analytics, 30)
-        if changed or flow_changed or (tick and (self.timeline or self.reserves or self.meter)):
+        if (
+            changed
+            or flow_changed
+            or (tick and (self.timeline or self.reserves or self.meter or self.garden))
+        ):
             # Publish graph and flow progress once per minute, immediately on alarms.
             if tick or flow_changed:
                 self.revision += 1
@@ -394,6 +463,10 @@ async def async_setup_entry(hass, entry):
         sources.extend(["planned", "unplanned"])
     runtime.analytics_store = Store(hass, 1, DOMAIN + ".analytics")
     runtime.analytics = await runtime.analytics_store.async_load() or {}
+    if runtime.options.get("garden"):
+        runtime.garden = Garden(runtime.options, runtime.analytics.setdefault("garden", {}))
+    else:
+        runtime.analytics.pop("garden", None)
     if runtime.options.get("tanks"):
         runtime.reserves = Reserves(runtime.options, runtime.analytics.setdefault("tanks", {}))
     else:
@@ -441,7 +514,7 @@ async def async_setup_entry(hass, entry):
     await hass.config_entries.async_forward_entry_setups(
         entry, ["sensor", "binary_sensor", "calendar"]
     )
-    if runtime.monitor or runtime.meter or runtime.leaks or runtime.reserves:
+    if runtime.monitor or runtime.meter or runtime.leaks or runtime.reserves or runtime.garden:
 
         @callback
         def household_changed(event):
@@ -455,7 +528,12 @@ async def async_setup_entry(hass, entry):
             if runtime.options.get(k)
         }
         monitored.update(t["entity"] for t in runtime.options.get("tanks", []))
-        entry.async_on_unload(async_track_state_change_event(hass, monitored, household_changed))
+        if runtime.garden:
+            monitored.update(runtime.garden.sources)
+        if monitored:
+            entry.async_on_unload(
+                async_track_state_change_event(hass, monitored, household_changed)
+            )
         now = datetime.now(UTC)
         runtime.check_supply(now)
         runtime.check_usage(now, tick=True)

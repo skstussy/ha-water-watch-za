@@ -62,3 +62,12 @@ For the first four sources, the integration looks for water-related headlines an
 Untimed bulletins drop out after seven days. A dated schedule may remain until its stated end. Only a single explicit date and a single same-day time range in a planned or scheduled bulletin are eligible for the calendar. Ambiguous, overnight and postponed schedules stay out. A new statement may supersede an earlier one without a common reference. A successful check means the page could be read. It cannot establish uninterrupted supply.
 
 See [refresh and service health](MANUAL.md#refresh-settings-and-service-health) for request intervals and backoff. The MIT licence applies to the project code. External data remains subject to its publishers' terms.
+
+
+## Home weather and garden inputs
+
+Rain & Garden uses the selected [Home Assistant weather entity](https://www.home-assistant.io/integrations/weather/) through `weather.get_forecasts` with the daily forecast type. Water Watch ZA sends no home coordinates to a new service and needs no separate key. Your existing weather provider controls coverage, forecast timing, data terms and any network requests.
+
+Dates use SAST. The integration accepts precipitation amounts in millimetres or inches. A probability, absent day or failed request is unknown. Daily amounts are assumed to cover the entire local day. A provider that reports only the remaining hours can underestimate collection when a gauge is also configured.
+
+Roof losses, day-level tank balances, watering advice and savings are estimates. They use local settings and Home Assistant readings. See the [Rain and Garden guide](MANUAL.md#rain-and-garden) for assumptions, coverage and data requirements.

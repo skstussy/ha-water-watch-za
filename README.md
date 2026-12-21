@@ -22,7 +22,19 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.7.0/water-watch-za-preview.html) and open it in a browser to explore the dashboard.*
+*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.8.0/water-watch-za-preview.html) and open it in a browser to explore the dashboard.*
+
+## New in 0.8.0
+
+Open **Settings → Devices & services → Water Watch ZA → Configure → Rain & Garden**. The optional **Garden** tab works with Cape Town and every provincial profile. [Setup and examples](docs/MANUAL.md#rain-and-garden)
+
+- **Harvest** estimates daily collection for up to 12 roof sections using a Home Assistant weather entity, catchment area, efficiency and first-flush losses.
+- **Tank projections** show seven days of possible refills, empty tanks and overflow. Tap a day or select a tank. Compare previous forecasts with detected rises.
+- **Zones** give watering advice for up to 12 areas using permitted days, water needs, recent watering, soil moisture and rainfall. No pumps or valves are operated.
+- **Savings** compare metered rainwater use with mains use. Track independence, water saved against monthly and yearly targets, estimated tariff savings and simple payback.
+- **Home Assistant** gets up to seven sensors, two binary sensors and three opt-in alert types. Existing themes, household settings and alerts carry over.
+
+<p align="center"><img src="docs/harvest.png" width="58%" alt="Forecast rain, tank projection and roof collection"> <img src="docs/savings.png" width="37%" alt="Water independence and estimated monthly savings"></p>
 
 ## New in 0.7.0
 
@@ -96,6 +108,7 @@ Open Cape Town incidents that pass the City's estimated end get a **red clock** 
 | Reservoir map and station comparisons | Yes | Yes |
 | Storage outlook | Six main dams and Western Cape | Selected province after about four weeks of reports |
 | Shared tanks, consumption, tariff estimates and household history | Optional | Optional |
+| Rain & Garden, tank projections and rainwater savings | Optional | Optional |
 | Reserve estimates for planned work | Local maintenance | Cape Town profile only |
 | Cape Town notice boundaries and interactive incident map | Yes | Cape Town profile only |
 | Named locations, bulletins, calendars and private logs | Yes | Yes, subject to source coverage |

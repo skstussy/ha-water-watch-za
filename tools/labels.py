@@ -68,6 +68,51 @@ def section(title, description, keys, extra=None):
 
 
 steps = {
+    "garden": section(
+        "Rain & Garden",
+        "Choose a local daily forecast for roof estimates. Optional meters and zones work independently. Use a separate rainwater outlet meter and a mains-only consumption meter for savings. Disable to remove this section and its history.",
+        "",
+        {
+            "enabled": "Enable Rain & Garden",
+            "weather": "Home weather with daily rainfall amounts",
+            "gauge": "Rain today, resetting at midnight SAST (mm or in)",
+            "roof_count": "Roof sections (0–12)",
+            "zone_count": "Garden zones (0–12)",
+            "draw": "Expected use from connected tanks (L/day, 0 for no draw)",
+            "rain_meter": "Rainwater used in place of mains water (L, kL or m³)",
+            "rain_total": "Rainwater meter reports a running total",
+            "investment": "Installation cost (R, 0 disables payback)",
+            "monthly_goal": "Monthly mains water saving target (L, 0 disables)",
+            "annual_goal": "Annual mains water saving target (L, 0 disables)",
+        },
+    ),
+    "roof": section(
+        "Roof {index} of {count}",
+        "Enter the horizontal catchment area. Each section can drain into one shared tank. Split the area if gutters lead to different tanks. First flush is deducted once per wet day after efficiency losses.",
+        "",
+        {
+            "name": "Section name",
+            "area": "Area (m²)",
+            "efficiency": "Collection efficiency (%)",
+            "flush": "First flush (L)",
+            "tank": "Destination",
+        },
+    ),
+    "zone": section(
+        "Garden zone {index} of {count}",
+        "Select locally permitted days and set your own targets. Water Watch reads the watering indicator to remember the last run. It never operates equipment.",
+        "",
+        {
+            "name": "Zone name",
+            "kind": "Planting",
+            "soil": "Soil moisture sensor (%)",
+            "target": "Skip watering from this moisture level (%)",
+            "watering": "Watering indicator (optional)",
+            "interval": "Minimum days between watering and rain lookback (1–14)",
+            "need": "Water needed per interval (mm)",
+            "weekdays": "Permitted watering days",
+        },
+    ),
     "locations": section(
         "Watch locations and calendars",
         "Add places beyond your main profile. Reducing the count removes the last places. Names, areas and enabled pins are shared with dashboard users. For home maintenance, optionally include household demand and storage in the shared Cape Town calendar.",
@@ -100,6 +145,7 @@ steps = {
             "supply": "Supply monitoring and leak watch",
             "custom_refresh": "Edit data source refresh intervals",
             "watch": "Set up watch locations and maintenance calendars",
+            "edit_garden": "Set up or edit Rain & Garden",
         },
     ),
     "reserve": section(
@@ -166,6 +212,10 @@ steps = {
     ),
 }
 errors = {
+    "need_weather": "Select a weather entity with daily rainfall amounts for roof estimates.",
+    "need_separate_meter": "Choose a separate meter for rainwater use.",
+    "need_days": "Choose at least one permitted watering day.",
+    "need_garden": "Choose a forecast, gauge, rainwater meter or garden zone.",
     "place_name": "Enter a distinct name of up to 40 characters.",
     "place_area": "Choose up to 20 area names, each 2–80 characters, or use a Cape Town radius.",
     "radius_city": "Only Cape Town has mapped notice boundaries. Set the radius to zero.",

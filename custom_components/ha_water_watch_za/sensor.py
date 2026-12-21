@@ -6,7 +6,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, NAME, SENSORS
+from .const import DOMAIN, GARDEN_SENSORS, NAME, SENSORS
 
 PARALLEL_UPDATES = 0
 
@@ -18,6 +18,21 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if runtime.city
         else {"overview", "health", "province", "storage_trend"}
     )
+    keys.difference_update(GARDEN_SENSORS)
+    if runtime.garden:
+        cfg = runtime.garden.cfg
+        if cfg.get("weather"):
+            keys.add("local_rain")
+        if cfg["roofs"]:
+            keys.add("collection")
+        if runtime.supports("overflow"):
+            keys.update(("headroom", "overflow"))
+        if runtime.garden.rain:
+            keys.add("rain_used")
+            if runtime.meter:
+                keys.add("independence")
+                if runtime.options.get("tiers"):
+                    keys.add("rain_savings")
     keys.add("assessment")
     keys.difference_update({"combined_storage", "cycle_cost"})
     if runtime.reserves:
@@ -48,17 +63,26 @@ class WaterSensor(SensorEntity):
             model="Water monitor",
             entry_type=DeviceEntryType.SERVICE,
         )
-        if key == "cycle_cost":
+        if key == "local_rain":
+            self._attr_native_unit_of_measurement = "mm"
+        if key in ("cycle_cost", "rain_savings"):
             self._attr_native_unit_of_measurement = "ZAR"
             self._attr_device_class = SensorDeviceClass.MONETARY
-        if key in ("daily_consumption", "combined_storage"):
+        if key in (
+            "daily_consumption",
+            "combined_storage",
+            "rain_used",
+            "collection",
+            "headroom",
+            "overflow",
+        ):
             self._attr_native_unit_of_measurement = "L"
         if key == "storage_trend":
             self._attr_native_unit_of_measurement = "pp/week"
         if key == "duration_30d":
             self._attr_native_unit_of_measurement = "min"
             self._attr_device_class = SensorDeviceClass.DURATION
-        if key in ("storage", "province"):
+        if key in ("storage", "province", "independence"):
             self._attr_native_unit_of_measurement = PERCENTAGE
         if key in ("next_start", "forecast"):
             self._attr_device_class = SensorDeviceClass.TIMESTAMP

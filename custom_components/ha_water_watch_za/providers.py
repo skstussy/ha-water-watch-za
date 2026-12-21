@@ -73,7 +73,7 @@ class Client:
             if old and now - old[0] < timedelta(seconds=minimum):
                 return old[1]
             headers = {
-                "User-Agent": "Water-Watch-ZA/0.7.0 (+https://github.com/skstussy/ha-water-watch-za)"
+                "User-Agent": "Water-Watch-ZA/0.8.0 (+https://github.com/skstussy/ha-water-watch-za)"
             }
             if old and old[2]:
                 headers["If-None-Match"] = old[2]
