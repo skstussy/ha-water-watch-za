@@ -1,13 +1,10 @@
 <svg viewBox="0 0 1000 340" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
 <defs>
 <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b355c"/><stop offset=".54" stop-color="#29829e"/><stop offset="1" stop-color="#f4ce96"/></linearGradient>
-<linearGradient id="water" x2=".04" y2="1"><stop stop-color="#55cbc5"/><stop offset=".38" stop-color="#13769b"/><stop offset="1" stop-color="#08253e"/></linearGradient>
 <radialGradient id="glow"><stop stop-color="#fddc9f" stop-opacity=".8"/><stop offset="1" stop-color="#ffb474" stop-opacity="0"/></radialGradient>
 <linearGradient id="hill" x2=".7" y2="1"><stop stop-color="#224d67"/><stop offset="1" stop-color="#397889"/></linearGradient>
-<linearGradient id="shade"><stop stop-color="#051b31" stop-opacity=".94"/><stop offset=".49" stop-color="#06223b" stop-opacity=".7"/><stop offset="1" stop-color="#0c2b41" stop-opacity="0"/></linearGradient>
+<linearGradient id="shore" x2="0" y2="1"><stop stop-color="#385967"/><stop offset=".38" stop-color="#8c8472"/><stop offset="1" stop-color="#304753"/></linearGradient>
 <path id="ridge" d="M0 178L160 171 230 178 321 157 417 169 508 122 534 131 551 114 569 119 576 99 585 91 590 85 599 88 618 85 640 88 659 84 683 87 704 84 725 86 737 95 742 111 748 113 754 132 776 153 810 144 827 122 838 119 843 102 850 96 856 105 861 122 886 145 922 153 963 174 1000 165V224H0Z"/>
-<clipPath id="lake"><rect y="209" width="1000" height="131"/></clipPath>
-<pattern id="ripples" width="163" height="29" patternUnits="userSpaceOnUse"><path d="M0 4h54m26 0h17m13 7h49M43 18h70m16 4h29M5 26h23" stroke="#a1f7f6" stroke-opacity=".18" stroke-width="1"/></pattern>
 </defs>
 <path fill="url(#sky)" d="M0 0h1000v220H0z"/>
 <ellipse cx="786" cy="147" rx="243" ry="181" fill="url(#glow)"/>
@@ -17,12 +14,9 @@
 <use href="#ridge" fill="url(#hill)"/>
 <g fill="#0c344f" opacity=".5"><path d="M576 99l14-14 3 39-36 34 21-36z M603 97l-1 37-53 41 41-49zM627 91l8 40-59 49 43-52zM659 84l7 29-7-8-2 31-48 39 37-49zM686 99l10 34-36 33 22-37zM725 86l12 9 11 35-16-14-1 21-12-18z M850 96l-3 32 19 22-52 28 16-35z"/></g>
 <path fill="#14475b" d="M0 150L437 133 480 151 527 154 604 176 638 172 676 184 704 180 787 199 882 171 940 161 1000 153V210H0Z"/>
-<rect y="209" width="1000" height="131" fill="url(#water)"/>
-<g clip-path="url(#lake)"><use href="#ridge" transform="translate(0 343) scale(1 -.61)" opacity=".28" fill="#0a4257"/></g>
-<path fill="url(#ripples)" d="M0 209h1000v131H0z"/>
-<path stroke="#fce2ae" stroke-linecap="round" stroke-width="2" opacity=".64" d="M745 211h89m-68 4h53m-65 7h48m-23 9h51m-70 8h30m-9 9h21m-28 14h35m-23 10h15"/>
-<path fill="#0a3146" d="M1000 167l-56 12-31 8-47 14-40 13 174 7zM0 125l368 8 176 47 98 13 74 24-206 24-510 8Z"/>
-<path fill="#081f34" d="M1000 227l-66 18-17-3-29 14-59 8 18 5-108 22-92 1-32 12-126 12-42 24h553Z"/>
+<path d="M0 199L400 185L640 179L795 198L866 182L1000 174V340H0Z" fill="url(#shore)"/>
+<path d="M0 208L604 193L732 204L760 211L613 230L810 236L903 218L834 243L644 257L551 297L0 280Z" fill="#385e69" opacity=".5"/>
+<path d="M390 240L531 235L725 247L850 239M522 287L620 266L786 256M780 218L956 199" stroke="#d4c092" stroke-width="3" opacity=".52" fill="none"/>
 <g fill="none" stroke="#092e49" stroke-width="2.8" stroke-linecap="round"><path d="M872 61q7 0 11 6 4-8 12-8m-45-15q5 0 9 5 3-6 10-6m35-12q4 0 7 4 3-6 8-5"/></g>
-<path fill="url(#shade)" d="M0 0h820v340H0z"/>
+
 </svg>

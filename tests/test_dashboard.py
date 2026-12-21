@@ -70,6 +70,69 @@ def test_visual_layout(page):
     assert page.evaluate("card.c.capacity") == 5000
 
 
+def test_consumption_and_leak_watch(page):
+    page.select_option("#supply", "leak")
+    assert "Possible leak" in page.locator("main > :first-child").inner_text()
+    assert "428.4 L" in page.locator(".leak-watch").inner_text()
+    page.locator('nav [data-a="tab:home"]').click()
+    assert "310 L" in page.locator(".usage-today").inner_text()
+    for period, bars in [("week", 7), ("daily", 30), ("weekly", 8), ("monthly", 12)]:
+        page.locator(f'[data-a="period:{period}"]').click()
+        buttons = page.locator(".volume-chart button")
+        assert buttons.count() == bars
+        buttons.nth(2).click()
+        assert "previous period" in page.locator(".usage-detail").inner_text()
+        assert page.locator("ha-card").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+    page.evaluate("mock.consumption=null;card.paint()")
+    assert page.locator(".volume-chart").count() == 0
+    assert "Track consumption" in page.locator("main").inner_text()
+
+
+def test_water_level_and_forecasts(page):
+    page.locator('nav [data-a="tab:dams"]').click()
+    assert page.locator(".forecast-grid b").count() == 3
+    for percent in (98, 20, 100, 0):
+        page.locator("#level").fill(str(percent))
+        offset = page.locator(".lake").evaluate(
+            "e=>new DOMMatrix(getComputedStyle(e).transform).m42"
+        )
+        assert offset == pytest.approx((100 - percent) * 1.52, abs=0.001)
+        assert page.locator(".wave").evaluate("e=>getComputedStyle(e).animationName") == "none"
+    page.locator("[data-a=province]").click()
+    assert page.locator(".regional .lake").is_visible()
+    page.evaluate("mock.outlook.province={needed:20,points:[]};card.paint()")
+    assert "20 more days" in page.locator(".outlook, .hero + .panel").first.inner_text()
+    page.evaluate("mock.feeds.province=null;card.paint()")
+    assert page.locator(".lake,.forecast-grid").count() == 0
+
+
+def test_phone_schedule(page):
+    page.locator("[data-a=phone]").click()
+    page.locator(".schedule summary").click()
+    page.locator('input[name="from"]').fill("22:00")
+    page.locator("[data-a=save]").click()
+    assert "different times" in page.locator(".error").inner_text()
+    page.locator('input[name="until"]').fill("06:30")
+    page.locator('input[name="briefing"]').fill("07:15")
+    page.locator('input[name="lead"]').fill("90")
+    page.locator('input[name="urgent"]').check()
+    page.locator('input[value="leak"]').check()
+    page.locator('input[value="recovery"]').check()
+    page.locator("[data-a=save]").click()
+    assert page.evaluate("mock.schedule") == {
+        "from": "22:00",
+        "until": "06:30",
+        "briefing": "07:15",
+        "lead": 90,
+        "urgent": True,
+    }
+    assert set(page.evaluate("mock.events")) == {"leak", "recovery"}
+    page.locator("[data-a=phone]").click()
+    assert page.locator('input[name="lead"]').input_value() == "90"
+    page.locator("[data-a=off]").click()
+    assert page.evaluate("mock.schedule") == {}
+
+
 def test_map_controls(page):
     page.locator('nav [data-a="tab:map"]').click()
     initial = page.evaluate("card.mapCenter")

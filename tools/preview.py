@@ -3,14 +3,40 @@
 import base64
 import json
 import sys
+from datetime import datetime, timedelta
+from math import cos, sin
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from custom_components.ha_water_watch_za.analytics import SAST, consumption  # noqa: E402
 from custom_components.ha_water_watch_za.const import ALERTS  # noqa: E402
+from custom_components.ha_water_watch_za.outlook import outlook  # noqa: E402
 from custom_components.ha_water_watch_za.water import RESERVOIRS  # noqa: E402
 
 WEB = ROOT / "custom_components/ha_water_watch_za/www"
+
+
+def sample_analytics():
+    today = datetime.now(SAST).date()
+    days = {
+        (today - timedelta(days=i)).isoformat(): round(394 + 76 * sin(i * 1.37) + 44 * cos(i * 0.7))
+        for i in range(370)
+    }
+    days[today.isoformat()] = 310
+    usage = consumption(days, today, 450)
+    history = [
+        (
+            (today - timedelta(days=i)).isoformat(),
+            round(78.4 + 11 * sin(i * 0.0172) + 2 * sin(i * 0.1) + 0.003 * i, 1),
+        )
+        for i in reversed(range(1830))
+    ]
+    projections = {}
+    for key, level in (("storage", 78.4), ("province", 71.3)):
+        series = [(day, round(p + level - 78.4, 1)) for day, p in history]
+        projections[key] = outlook({"date": today.isoformat(), "percent": level}, series, 50)
+    return dict(consumption={**usage, "current": 310}, outlook=projections, history=history[-365:])
 
 
 def render():
@@ -52,13 +78,15 @@ select{font:inherit;border:1px solid #8888;border-radius:8px;padding:6px}
 <option value="normal">Normal pressure</option>
 <option value="low">Possible interruption</option>
 <option value="clear">No incidents</option>
+<option value="leak">Possible leak</option>
 </select></label>
+<label>Dam level <input type="range" min="0" max="100" value="78.4" step="0.1" id="level" aria-label="Simulated dam level"></label>
 <label><input type="checkbox" id="priority" checked> Smart overview</label></aside>
 <water-watch-za-editor></water-watch-za-editor>
 <water-watch-za></water-watch-za><aside>Offline preview · Sample data only · No messages are sent</aside>
 <script>"""
         + js.replace(
-            '<link rel="stylesheet" href="${root}water.css?v=0.4.1">',
+            '<link rel="stylesheet" href="${root}water.css?v=0.5.0">',
             "<style>" + css + "</style>",
         )
         + """
@@ -76,6 +104,28 @@ feeds.province={...feeds.province,dams:storage.dams.map(d=>({...d,point:sites[d.
 const mock={sites,region:"CPT",outages:{count:1,minutes:117,items:[{id:1001,area:"Kenridge",title:"Supply interruption",active:true,first:Date.now()/1000-7200,last:Date.now()/1000}]},usage:{"service-alerts.cct-datascience.xyz":116,"www.waterdashboard.co.za":4,"www.dws.gov.za":1},city:true,provinceName:"Western Cape",suburbs:["KENRIDGE","DURBANVILLE"],radius:3,home:[18.61,-33.88],threshold:50,feeds,health:Object.fromEntries(Object.keys(feeds).map(k=>[k,{ok:true,minutes:({planned:60,unplanned:3.5,storage:360,restriction:720})[k]||1440,last:ts(0)}])),phones:{demo:"Demo phone"},events:[],following:[],labels:"""
         + json.dumps(ALERTS)
         + """};
+const samples="""
+        + json.dumps(sample_analytics(), separators=(",", ":"))
+        + """;
+mock.outlook=samples.outlook;
+mock.consumption=samples.consumption;
+mock.feeds.history=samples.history;
+mock.leaks={alarm:false,status:"Monitoring flow",rate:1.7,litres:5.1,minutes:3};
+document.querySelector("#level").oninput=e=>{
+    const value=Number(e.target.value);
+    mock.feeds.storage.percent=value;
+    const delta=value-78.4;
+    const s=structuredClone(samples.outlook.storage);
+    s.recent=s.recent.map(([d,n])=>[d,bound(n+delta)]);
+    s.crossing=null;
+    for(const p of s.points){
+        for(const k of ["percent","low","high"])p[k]=bound(p[k]+delta);
+        if(value>50&&s.crossing==null&&p.percent<=50)s.crossing=p.days;
+    }
+    mock.outlook={...samples.outlook,storage:s};
+    mock.feeds.history=samples.history.map(([d,n])=>[d,bound(n+delta)]);
+    card.paint();
+};
 mock.monitor={status:"Pressure normal",limit:0.5,minutes:2,pressure:"sensor.pressure",flow:"sensor.flow"};
 window.mock=mock;
 window.card=card;
@@ -84,7 +134,10 @@ document.querySelector("#supply").onchange=e=>{
     mock.monitor.status=low?"Possible interruption":"Pressure normal";
     mock.feeds.unplanned.forEach(r=>r.closed=e.target.value==="clear");
     card.h.states["sensor.pressure"].state=low?"0.3":"2.6";
-    card.h.states["sensor.flow"].state=low?"0":"1.7";
+    const leak=e.target.value==="leak";
+    mock.leaks=leak?{alarm:true,status:"Continuous flow",rate:4.2,minutes:102,litres:428.4}:
+        {alarm:false,status:low?"No unusual flow":"Monitoring flow",rate:low?0:1.7,minutes:low?0:3,litres:low?0:5.1};
+    card.h.states["sensor.flow"].state=low?"0":leak?"4.2":"1.7";
     card.paint();
 };
 const themePicker=document.querySelector("#theme");
@@ -93,7 +146,7 @@ themePicker.onchange=()=>{
     card.setConfig({...card.c,theme:themePicker.value==="midnight"?"midnight":"ha",tab:card.tab});
 };
 card.setConfig({type:"custom:water-watch-za",capacity:5000,average:"sensor.average",tank:"sensor.tank",leak:"binary_sensor.leak",pressure:"sensor.pressure",usage:"sensor.usage",flow:"sensor.flow"});
-card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="save")Object.assign(mock,{phone:m.phone,events:m.events,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{phone:null,events:[],following:[]});return mock}};
+card.hass={states:{overview:{attributes:{water_watch_za:true}},...Object.fromEntries([["sensor.average","420","L"],["sensor.tank","78","%"],["sensor.usage","310","L"],["sensor.pressure","2.6","bar"],["sensor.flow","1.7","L/min"],["binary_sensor.leak","off",""]].map(([id,state,u])=>[id,{state,attributes:{unit_of_measurement:u}}]))},callWS:async m=>{if(m.action==="test")return {demo:true};if(m.action==="save")Object.assign(mock,{phone:m.phone,events:m.events,schedule:m.schedule,following:m.following.map(String)});if(m.action==="off")Object.assign(mock,{phone:null,events:[],schedule:{},following:[]});return mock}};
 const layoutEditor=document.querySelector("water-watch-za-editor");
 layoutEditor.hass=card.h;
 layoutEditor.setConfig(card.c);

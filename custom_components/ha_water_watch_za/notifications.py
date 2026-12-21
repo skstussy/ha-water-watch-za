@@ -1,7 +1,7 @@
 """Private, opt-in Companion App delivery. The card never supplies notification text."""
 
 import logging
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
@@ -11,14 +11,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 
+from .analytics import SAST
 from .config_flow import vol
 from .const import ALERTS, DOMAIN, TRIGGERS
 from .household import reserve_text
 from .model import instant
+from .schedule import due, muted
 
 PREFS = DOMAIN + "_preferences"
 _LOGGER = logging.getLogger(__name__)
-SAST = timezone(timedelta(hours=2))
+TIME = vol.Match(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
 def phones(hass, user):
@@ -47,17 +49,81 @@ def local(value):
     return stamp.astimezone(SAST).strftime("%d %b %H:%M SAST") if stamp else "not reported"
 
 
-def can_monitor(user, rt):
-    return rt.monitor and all(
-        user.permissions.check_entity(rt.options[k], POLICY_READ)
-        for k in ("supply_pressure", "supply_flow")
-        if rt.options.get(k)
+def can_read(user, rt, *keys):
+    return all(
+        user.permissions.check_entity(rt.options[k], POLICY_READ) for k in keys if rt.options.get(k)
     )
 
 
+def can_monitor(user, rt):
+    return rt.monitor and can_read(user, rt, "supply_pressure", "supply_flow")
+
+
+def can_alert(user, rt, kind):
+    if not rt.supports(kind):
+        return False
+    if kind in ("household", "recovery"):
+        return can_monitor(user, rt)
+    if kind == "leak":
+        return can_read(user, rt, "supply_flow", "irrigation")
+    return True
+
+
+def briefing(user, rt, now):
+    report = rt.get("storage" if rt.city else "province")
+    parts = [
+        f"Dam storage {report['percent']:g}% · {report['date']}"
+        if report
+        else "Storage unavailable"
+    ]
+    if rt.city:
+        parts.append(rt.value("supply"))
+        if start := rt.value("next_start"):
+            parts.append("Next work " + local(start.isoformat()))
+    if rt.meter and can_read(user, rt, "usage_meter"):
+        yesterday = now.astimezone(SAST).date() - timedelta(days=1)
+        litres = rt.meter.days.get(yesterday.isoformat())
+        if litres is not None:
+            parts.append(f"Yesterday {litres:.0f} L recorded")
+    if can_monitor(user, rt):
+        parts.append(rt.monitor.status)
+    if rt.leaks and rt.leaks.alarm and can_alert(user, rt, "leak"):
+        parts.append("Possible leak · " + rt.leaks.status)
+    return {"title": "Water Watch ZA · Daily briefing", "message": "\n".join(parts)}
+
+
+def schedule(hass, rt, now):
+    store, items = hass.data[PREFS]
+    for uid, pref in list(items.items()):
+        if pref.get("region") != rt.options["region"] or not pref.get("schedule"):
+            continue
+        for key, kind, row in due(pref, rt.get("planned"), now):
+            sent = pref.setdefault("sent", {})
+            if key in sent:
+                continue
+            sent[key] = now.timestamp()
+            pref["sent"] = {k: t for k, t in sent.items() if t > now.timestamp() - 172800}
+            store.async_delay_save(lambda: items, 1)
+            if not muted(pref, kind, now):
+                rt.entry.async_create_background_task(
+                    hass,
+                    send(hass, rt, [(kind, row)], recipient=(uid, pref), now=now),
+                    "Water Watch schedule",
+                )
+
+
 def message(k, r):
+    if k == "reminder":
+        return {
+            "title": "Water Watch ZA · Planned work reminder",
+            "message": f"{r['area']} · {r['title']}\nStart {local(r['start'])} · #{r['id']}",
+        }
     title = "Water Watch ZA · " + TRIGGERS[k]
-    if k == "household":
+    if k == "leak":
+        body = f"{r['status']} · {r['rate']:g} L/min\nAbout {r['litres']:g} L observed over {r['minutes']} min. Check taps, irrigation and plumbing."
+    elif k == "recovery":
+        body = f"Pressure back at {r['bar']:g} bar. Check water supply at home."
+    elif k == "household":
         title = "Water Watch ZA · " + r["status"]
         before = f"{r['previous']:.2f} → " if r["previous"] is not None else ""
         body = f"Pressure {before}{r['bar']:g} bar"
@@ -95,23 +161,28 @@ def match(pref, k, r):
     )
 
 
-async def send(hass, runtime, events):
+async def send(hass, runtime, events, *, recipient=None, now=None):
+    now = now or datetime.now(UTC)
     store, items = hass.data[PREFS]
-    for uid, pref in list(items.items()):
+    for uid, pref in [recipient] if recipient else list(items.items()):
         if pref["region"] != runtime.options["region"]:
             continue
         user = await hass.auth.async_get_user(uid)
         if not allowed(hass, user):
             continue
         for kind, row in events:
-            if items.get(uid) is not pref or not match(pref, kind, row):
+            if (
+                items.get(uid) is not pref
+                or (not recipient and not match(pref, kind, row))
+                or muted(pref, kind, now)
+            ):
                 continue
             phone = phones(hass, user).get(pref["phone"])
             if not phone:
                 continue
-            if kind == "household" and not can_monitor(user, runtime):
+            if not recipient and not can_alert(user, runtime, kind):
                 continue
-            payload = message(kind, row)
+            payload = briefing(user, runtime, now) if kind == "briefing" else message(kind, row)
             tank = pref.get("reserve")
             if (
                 kind == "household"
@@ -140,6 +211,13 @@ async def send(hass, runtime, events):
         vol.Optional("phone"): str,
         vol.Optional("events"): [vol.In(ALERTS)],
         vol.Optional("following"): [int],
+        vol.Optional("schedule"): {
+            vol.Optional("from"): TIME,
+            vol.Optional("until"): TIME,
+            vol.Optional("briefing"): TIME,
+            vol.Optional("lead"): vol.All(int, vol.Range(min=0, max=10080)),
+            vol.Optional("urgent"): bool,
+        },
         vol.Optional("reserve"): {
             vol.Required("tank"): cv.entity_id,
             vol.Optional("average"): cv.entity_id,
@@ -159,9 +237,7 @@ async def handle(hass, connection, msg):
         return
     rt = entries[0].runtime_data
     monitor = can_monitor(user, rt)
-    labels = {
-        k: v for k, v in ALERTS.items() if (monitor if k == "household" else rt.city or k == "low")
-    }
+    labels = {k: v for k, v in ALERTS.items() if can_alert(user, rt, k)}
     devices = phones(hass, user)
     region = rt.options["region"]
     store, items = hass.data[PREFS]
@@ -200,6 +276,16 @@ async def handle(hass, connection, msg):
         following = {}
         store.async_delay_save(lambda: items, 1)
     elif msg["action"] == "save":
+        settings = msg.get("schedule", pref.get("schedule", {}))
+        if (
+            bool(settings.get("from")) != bool(settings.get("until"))
+            or ("from" in settings and settings["from"] == settings["until"])
+            or (not rt.city and settings.get("lead"))
+        ):
+            connection.send_error(
+                msg["id"], "invalid_choice", "Check quiet hours and reminder times."
+            )
+            return
         if set(msg.get("events", [])) - labels.keys():
             connection.send_error(msg["id"], "invalid_choice", "Review the available alerts.")
             return
@@ -221,6 +307,8 @@ async def handle(hass, connection, msg):
             "phone": msg["phone"],
             "events": sorted(set(msg.get("events", []))),
             "following": following,
+            "schedule": settings,
+            "sent": pref.get("sent", {}),
         }
         if "household" in pref["events"] and "reserve" in msg:
             pref["reserve"] = msg["reserve"]
@@ -234,6 +322,11 @@ async def handle(hass, connection, msg):
             "events": pref.get("events", []),
             "following": list(following),
             "labels": labels,
+            "schedule": pref.get("schedule", {}),
+            "consumption": rt.meter.summary(datetime.now(UTC))
+            if rt.meter and can_read(user, rt, "usage_meter")
+            else None,
+            "leaks": rt.leaks.summary() if rt.leaks and can_alert(user, rt, "leak") else None,
             "monitor": {
                 "status": rt.monitor.status,
                 "limit": rt.monitor.limit,

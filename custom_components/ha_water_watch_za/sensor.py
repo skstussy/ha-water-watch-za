@@ -13,15 +13,16 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
-    async_add_entities(
-        WaterSensor(runtime, k)
-        for k in SENSORS
-        if (
-            runtime.monitor
-            if k == "household"
-            else runtime.city or k in ("overview", "health", "province")
-        )
+    keys = (
+        set(SENSORS) - {"daily_consumption", "household"}
+        if runtime.city
+        else {"overview", "health", "province", "storage_trend"}
     )
+    if runtime.monitor:
+        keys.add("household")
+    if runtime.meter:
+        keys.add("daily_consumption")
+    async_add_entities(WaterSensor(runtime, k) for k in SENSORS if k in keys)
 
 
 class WaterSensor(SensorEntity):
@@ -41,6 +42,10 @@ class WaterSensor(SensorEntity):
             model="Water monitor",
             entry_type=DeviceEntryType.SERVICE,
         )
+        if key == "daily_consumption":
+            self._attr_native_unit_of_measurement = "L"
+        if key == "storage_trend":
+            self._attr_native_unit_of_measurement = "pp/week"
         if key == "duration_30d":
             self._attr_native_unit_of_measurement = "min"
             self._attr_device_class = SensorDeviceClass.DURATION

@@ -31,7 +31,7 @@ Under **Edit card → Theme**, **Home Assistant (default)** follows your dashboa
 
 Open **Layout and visibility** below the form. Tick the tabs, overview sections and statistics you want, then use the arrows to reorder them. If you hide your opening tab, the first available tab opens. A single tab needs no navigation bar. The coverage profile determines which items have data. For example, planned work only appears for Cape Town. These settings affect this card only.
 
-**Prioritise active incidents and low pressure** is on by default. Active local unplanned notices and pressure warnings move ahead of the dam reading. Scheduled work alone leaves the usual order in place. Hidden sections stay hidden. Turn off prioritisation to keep your chosen order.
+**Prioritise active incidents and low pressure** is on by default. Active local unplanned notices, possible leaks and pressure warnings move ahead of the dam reading. Scheduled work alone leaves the usual order in place. Hidden sections stay hidden. Turn off prioritisation to keep your chosen order.
 
 | View | How to use it |
 | --- | --- |
@@ -39,7 +39,13 @@ Open **Layout and visibility** below the form. Tick the tabs, overview sections 
 | Live map | Cape Town starts with all mapped open notices and six major dam levels. Choose **Near me** to filter notices. Red clocks mark overdue incidents, amber marks other incidents, blue marks planned work and mint droplets mark dams. Choose **City close-up** to see more detail or **Western Cape** for the province. Drag to pan. Tap a marker or list row to inspect it. Thin lines connect displaced pins to their actual points. Notices without coordinates remain in the list. |
 | Maintenance | Compare scheduled starts and estimated ends. Open a row and choose **Locate** when a boundary is available. Times use South African Standard Time. The countdown updates each minute locally. |
 | Dams | Compare individual levels against last year. Cape Town includes available readings from the last year and a province switch. Provincial views include last week and river names when reported. The report date, previous week and percentage-point change are shown together. A latest-available flag means a reading may predate that report. Click a station code to open DWS indicators. Expand **Other DWS readings** when a dam and river have several station records. Values over 100% are preserved. |
-| My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. Consumption displays the selected sensor directly, so choose a daily meter if you want daily totals. |
+| My water | Connect an existing tank percentage sensor, daily consumption, pressure, flow or a binary leak detector. Use a leak entity whose on state means wet. The card's consumption field displays a reading directly. For charts, set up a meter in the integration. |
+
+### Read the storage outlook
+
+The reservoir illustration follows the reported storage percentage. To stop movement, turn on reduced motion on your device. The illustration represents the combined level and does not show a surveyed shoreline.
+
+Open **Dams → Storage outlook** to compare recent readings with 30, 60 and 90-day estimates. The shaded area shows how widely the scenarios vary. A projected crossing is an estimate from the report date. Only actual readings trigger low storage alerts. Provincial history builds from weekly reports, so allow roughly four weeks after setup. See [how the scenarios are calculated](SOURCES.md#storage-outlook).
 
 ### Read an overdue incident
 
@@ -71,7 +77,7 @@ Choose **30 days** to check local unplanned incident frequency and observed time
 
 ## Monitor household supply
 
-1. In **Settings → Devices & services → Water Watch ZA → Configure**, choose your existing coverage. Select a mains pressure sensor under **Monitor household pressure**. Optionally select a flow rate sensor on the same supply. Clear both fields to turn off monitoring.
+1. In **Settings → Devices & services → Water Watch ZA → Configure**, choose your existing coverage. Select a mains pressure sensor under **Monitor household pressure**. Optionally select a flow rate sensor on the same supply. Clear the pressure field to stop pressure monitoring. The flow sensor can also be used independently for leak detection.
 2. Set a threshold and duration for your property. The defaults are below **0.5 bar for 2 minutes**. Home Assistant checks on sensor changes and every minute, so the alert can arrive up to a minute after the duration has elapsed.
 3. Check **Household water supply** on the device or **My water** on the card. To receive a push, open the bell, choose your phone, tick **Sustained low household pressure** and save. The same event is available as a device trigger for visual automations in every province.
 
@@ -82,6 +88,32 @@ The integration runs one shared monitor even when no dashboard is open. The card
 One alert is sent per sustained drop. Pressure must recover to at least 0.1 bar above the threshold to rearm. Missing, invalid or older-than-30-minute pressure readings interrupt the waiting period. Supported pressure units are bar, mbar, Pa, hPa, kPa, MPa, psi and atm. Flow accepts L/min, L/s, L/h, m³/h, m³/s, gal/min and gpm. Choose sensors that report regularly.
 
 Cape Town alerts include the latest local incident context when available. Save the alert from a card with a tank sensor to include the tank level and, when possible, estimated days remaining. This saves the card's tank and consumption settings in your notification preferences on Home Assistant. Save again after changing those settings. The integration checks access before including readings in a message.
+
+## Track consumption
+
+1. Go to **Settings → Devices & services → Water Watch ZA → Configure**. Select **Consumption meter**. Use a daily volume sensor that resets at midnight South African Standard Time (SAST), or turn on **Meter reports a running total** for a cumulative meter. Choose a sensor in litres, kL or m³.
+2. Optionally set **Daily target in litres**. For example, with a target of 400 L, **High consumption** turns on above 400 L. Set the target to zero to disable it.
+3. Open **My water**. Switch between 7 or 30 days, 8 weeks and 12 months. Weeks begin on Monday. Select a bar for its value and comparison. Today's reading covers the day so far.
+
+Home Assistant stores up to 400 days locally, starting when you enable monitoring. Changing the meter or switching between daily and cumulative readings starts a new history. A cumulative meter needs an initial baseline. A reset or a gap over 30 minutes starts a new baseline and marks the day as partial. Missing days stay blank. Choose a meter that reports at least every 30 minutes, including when there is no flow.
+
+The month-end estimate needs seven complete preceding days and coverage from the start of this month. It uses the recent daily average for the remaining days, so changes like a holiday or new irrigation schedule can affect accuracy.
+
+## Detect unusual flow
+
+In **Configure**, select **Household flow rate** and enable **Detect unusual flow and possible leaks**. Choose a sensor that reports at least every five minutes. Check **My water** for current status or enable **Possible household leak** in the bell. The defaults flag any of these patterns.
+
+| Pattern | Default rule |
+| --- | --- |
+| Continuous flow | At least 0.5 L/min for 60 minutes |
+| Overnight flow | At least 0.5 L/min for 20 minutes between midnight and 05:00 SAST |
+| High flow spike | At least 25 L/min for two minutes |
+
+Adjust the thresholds and durations to suit your home. To exclude watering, choose the irrigation switch, binary sensor, input boolean or valve. Active or unavailable irrigation pauses detection. The consumption meter still counts the water.
+
+One warning is sent per continuous run. Falling below the minimum, pausing for irrigation or losing fresh readings resets the timer. Litres are estimated from the flow samples. A long shower or a pool fill can trigger an alert. Inspect the property to confirm the cause. Water Watch never operates valves.
+
+The integration checks access to source sensors for detailed card readings and alerts. Derived entities such as **Daily consumption** and **Possible leak** are shared Home Assistant entities. Review their visibility if household readings are private.
 
 ## Estimate your tank reserve
 
@@ -106,6 +138,15 @@ Each user can choose one registered mobile device and follow up to 30 notices. F
 
 If a phone is missing, check the app's account, device name and notification service under **Developer tools → Actions**. Give each phone a unique name. The integration only offers registered devices owned by the signed-in user that have a matching notify action. Notification preferences live on your HA server. Messages use your configured Companion App delivery service.
 
+### Choose delivery times
+
+Open the bell, choose your phone and expand **Delivery schedule · SAST**. Each account has its own schedule. Use **Save alerts** to apply changes.
+
+- **Daily briefing** sends a summary at your chosen time. Depending on coverage and sensor access, this includes storage, local notices, upcoming work, yesterday’s water use and household warnings.
+- **Extra reminder** gives advance notice of local or followed Cape Town maintenance. Enter 1 to 10,080 minutes. For example, 120 gives two hours’ notice. Matching one-hour and 24-hour reminders are combined.
+- **Quiet hours** can span midnight. Enter both times or leave both blank. Messages due during quiet hours are skipped, including briefings. You can allow low pressure and leak warnings through. Test notifications still work.
+- With pressure monitoring enabled, select **Household pressure recovered** to hear when pressure returns to at least 0.1 bar above the threshold after a sustained drop.
+
 ### Incident alerts for your areas
 
 Open the **bell** in the Cape Town card. Select your Companion App device, check the area names under **Incidents in your areas**, choose either or both options and tap **Save alerts**. You can close the dashboard after saving. Home Assistant runs the checks.
@@ -123,7 +164,9 @@ Under **Settings → Automations & scenes → Create automation → Create new a
 
 For example, choose **Maintenance in one hour** and add a **Notifications** action reminding the household to fill drinking water containers. The same event can also be enabled in the bell, so choose one delivery route to avoid duplicate messages.
 
-Cape Town offers ten triggers. Local incident overdue, new local incident, new planned work, maintenance in 24 hours or one hour, crew on site, forecast end changed and City reports resolved or closed apply to your watched areas. Storage falls below threshold and restriction level changed apply across the city. Provincial profiles offer the storage trigger. A threshold trigger fires on a crossing, once, even if several subsequent readings remain low.
+Cape Town offers ten standard triggers. Local incident overdue, new local incident, new planned work, maintenance in 24 hours or one hour, crew on site, forecast end changed and City reports resolved or closed apply to your watched areas. Storage falls below threshold and restriction level changed apply across the city. Provincial profiles offer the storage trigger. A threshold trigger fires on a crossing, once, even if several subsequent readings remain low.
+
+All profiles offer extra triggers for sustained low pressure and pressure recovery when a pressure sensor is configured, and possible leaks when leak detection is enabled. Use **Possible supply interruption**, **Possible leak** and **High consumption** as binary conditions when configured. **Storage trend** shows percentage points per week once enough observations are available.
 
 The device also exposes overview, data sources and provincial storage sensors. Cape Town adds dam storage, local incident and planned work counts, next future maintenance start, next future incident forecast end and water restrictions. Use these in ordinary visual state or numeric triggers. An unavailable source produces an unavailable reading. A missing future time appears as unknown.
 
@@ -151,4 +194,4 @@ Counts include attempts in the last 24 hours since Core started, grouped by host
 - **No nearby notices** — Compare **Show citywide**, check the source count and review suburb names. Missing or approximate locations can cause a missed match.
 - **Report unavailable** — Check its source directly. The integration rejects Cape Town summaries older than seven days and DWS reports older than sixteen days. A successful check and the date of the reading are separate.
 - **Updates** — Download the new version in HACS, restart Core and refresh the dashboard. For manual installs replace the integration folder from the new release first.
-- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences.
+- **Removal** — Remove the card and integration, then uninstall through HACS and restart. Deleting the integration clears its stored notification preferences, incident log, consumption history and local provincial reports.

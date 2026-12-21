@@ -156,7 +156,7 @@ function chart(data) {
 }
 let suburbRequest;
 function loadSuburbs() {
-  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.4.1").then((r) =>
+  return (suburbRequest ??= fetch(root + "suburbs.json?v=0.5.0").then((r) =>
     r.json(),
   ));
 }
@@ -353,7 +353,7 @@ class Water extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.4.1"><ha-card></ha-card>`;
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${root}water.css?v=0.5.0"><ha-card></ha-card>`;
     this.el = this.shadowRoot.querySelector("ha-card");
     // Keep the input focused until a suggestion's click has been handled.
     this.el.addEventListener("pointerdown", (e) => {
@@ -671,11 +671,19 @@ class Water extends HTMLElement {
     let selected = this.dam || names[0];
     return `<div class="heading"><strong>Dam outlook</strong></div><div class="chips">${names.map((n, i) => `<button class="pill" data-a="dam:${i}" aria-pressed="${selected === n}">${esc(n)}</button>`).join("")}</div>${this.rain(selected)}${this.views.includes("map") ? `<button class="link" data-a="finddam:${names.indexOf(selected)}">${icon("pin", 15)} Show on map</button>` : ""}`;
   }
+  leakStatus() {
+    const l = this.data.leaks;
+    if (!l || (!l.alarm && this.tab !== "home")) return "";
+    return `<div class="supply leak-watch ${l.alarm ? "red" : l.rate == null ? "gray" : ""}">
+    <div class="status-title">${icon(l.alarm ? "alert" : "drop", 17)}${l.alarm ? "Possible leak · " : "Leak watch · "}${esc(l.status)}</div>
+    ${l.rate == null ? "" : `<small>${l.rate} L/min · ${elapsed(l.minutes)} · ≈ ${l.litres} L observed</small>`}
+    ${l.alarm ? "<small>Check taps, irrigation and plumbing.</small>" : ""}</div>`;
+  }
   household() {
     const monitor = this.data.monitor;
     const pressure = this.h.states[monitor?.pressure || this.c.pressure];
     const flow = this.h.states[monitor ? monitor.flow : this.c.flow];
-    if (!monitor && !pressure && !flow) return "";
+    if (!monitor && !pressure && !flow) return this.leakStatus();
     const reading = (s, label) =>
       s &&
       !["unknown", "unavailable", ""].includes(s.state) &&
@@ -696,10 +704,13 @@ class Water extends HTMLElement {
         ? "Check sensor units and updates within 30 minutes"
         : `Alert below ${monitor.limit} bar for ${monitor.minutes} min`
       : "Enable background monitoring in the integration settings";
-    return `<div class="supply household ${tone}"><div class="line"><span class="status-title">${icon("pulse")}${esc(monitor?.status || "Household readings")}</span>
+    return (
+      this.leakStatus() +
+      `<div class="supply household ${tone}"><div class="line"><span class="status-title">${icon("pulse")}${esc(monitor?.status || "Household readings")}</span>
       ${this.views.includes("home") && this.tab !== "home" ? `<button class="link" data-a="tab:home">My water ${icon("arrow", 14)}</button>` : ""}</div>
       <small>${details.join(" · ") || "Readings unavailable"}</small><small>${info}</small>
-      ${this.lowSupply && this.data.city ? `<small>${this.activeLocal.length ? "Local incident reported · " + esc(this.activeLocal[0].area) : this.f.unplanned ? "No active local incident reported" : "City incident feed unavailable"}</small>` : ""}</div>`;
+      ${this.lowSupply && this.data.city ? `<small>${this.activeLocal.length ? "Local incident reported · " + esc(this.activeLocal[0].area) : this.f.unplanned ? "No active local incident reported" : "City incident feed unavailable"}</small>` : ""}</div>`
+    );
   }
   get lowSupply() {
     return [
@@ -722,7 +733,10 @@ class Water extends HTMLElement {
         : this.municipal()
       : "";
     const household =
-      sections.includes("household") && this.lowSupply ? this.household() : "";
+      sections.includes("household") &&
+      (this.lowSupply || this.data.leaks?.alarm)
+        ? this.household()
+        : "";
     return `<main class="compact">${household}${info}<button class="line panel province" data-a="expand">${icon("dams")}<span>${sections.includes("storage") ? (this.data.city ? "Cape Town dams" : esc(this.data.provinceName)) : "Expand dashboard"}<small>${sections.includes("storage") ? date(report?.date) : ""}</small></span><strong>${sections.includes("storage") ? pct(report?.percent) : ""}</strong>${icon("arrow", 15)}</button></main>`;
   }
   async testPhone() {
@@ -961,6 +975,11 @@ class Water extends HTMLElement {
       this.tab = "dams";
     }
     if (cmd === "province") this.province = !this.province;
+    if (cmd === "period") {
+      this.period = val;
+      this.selectedPeriod = null;
+    }
+    if (cmd === "usage") this.selectedPeriod = val;
     if (cmd === "more") this.limit = (this.limit || 8) + 12;
     if (cmd === "close") {
       this.overlay = null;
@@ -972,9 +991,26 @@ class Water extends HTMLElement {
     }
     if (cmd === "off" && !this.busy) return this.request({ action: "off" });
     if (cmd === "save" && !this.busy) {
-      const fd = new FormData(this.el.querySelector("form"));
+      const form = this.el.querySelector("form");
+      if (!form.reportValidity()) return;
+      const fd = new FormData(form);
+      const schedule = {};
+      for (const field of ["from", "until", "briefing"])
+        if (fd.get(field)) schedule[field] = fd.get(field);
+      if (fd.get("lead")) schedule.lead = Number(fd.get("lead"));
+      if (fd.has("urgent")) schedule.urgent = true;
+      if (
+        !!schedule.from !== !!schedule.until ||
+        (schedule.from && schedule.from === schedule.until)
+      ) {
+        form.querySelector(".schedule").open = true;
+        this.el.querySelector(".error").textContent =
+          "Choose two different times for quiet hours or clear both.";
+        return;
+      }
       return this.request({
         action: "save",
+        schedule,
         phone: fd.get("phone") || "",
         events: fd.getAll("events"),
         following: fd.getAll("following").map(Number),
@@ -998,10 +1034,35 @@ class Water extends HTMLElement {
     this.paint();
   }
   hero(report, city) {
-    return `<div class="hero ${city ? "" : "regional"}"><div class="eyebrow">${city ? "Cape Town • Six major dams" : esc(this.data.provinceName) + " • DWS"}</div>
-<div class="number">${report ? pct(report.percent).slice(0, -1) : "—"}<span>%</span></div>
-<div class="note">${report ? trend(report) : "Storage unavailable"}</div>
-<div class="read">${report ? "Storage · " + date(report.date) : "Check data sources"}</div></div>`;
+    const level = report?.percent,
+      key = city ? "storage" : "province";
+    const depth = level == null ? 0 : bound(level);
+    const previous = this.levels?.[key] ?? Math.max(0, depth - 18);
+    (this.levels ??= {})[key] = depth;
+    return `<div class="hero ${city ? "" : "regional"}">
+    <svg class="landscape" aria-hidden="true" viewBox="0 0 1000 340" preserveAspectRatio="none">
+    <image href="${root}scene.svg" width="1000" height="340"/>
+    <defs>
+      <linearGradient id="lake-blue" x2="0" y2="1"><stop stop-color="#4ddad1"/><stop offset=".22" stop-color="#208dad"/><stop offset="1" stop-color="#072844"/></linearGradient>
+      <pattern id="waves" width="146" height="31" patternUnits="userSpaceOnUse"><path d="M0 4h54m26 0h17m13 7h32M43 18h70m16 4h12M5 26h23" stroke="#a1f7f6" stroke-opacity=".25" stroke-width="1.5"/></pattern>
+    </defs>
+    ${
+      level == null
+        ? ""
+        : `<g class="lake" style="--depth:${(100 - depth) * 1.52}px;--before:${(100 - previous) * 1.52}px">
+      <rect y="188" width="1000" height="155" fill="url(#lake-blue)"/>
+      <path fill="#12485c" opacity=".32" d="M365 188h628v14l-64 8-22 18-35 16-16 23-46-28-24-5-13-14-50 39-63-2-57-3-39-28-82 3z"/>
+      <rect class="wave" x="-150" y="188" width="1300" height="155" fill="url(#waves)"/>
+      <path stroke="#ffe4ab" stroke-linecap="round" stroke-width="3" opacity=".76" d="M745 190h89m-68 5h53m-65 7h48m-23 9h51m-70 8h30m-9 9h21m-28 14h35m-23 10h15"/>
+    </g>`
+    }
+    <path fill="#0a3146" d="M1000 167l-56 12-31 8-47 14-40 13 174 7zM0 125l368 8 176 47 98 13 74 24-206 24-510 8Z"/>
+    <path fill="#081f34" d="M1000 227l-66 18-17-3-29 14-59 8 18 5-48 13-26 4-25 15-27 5-20 14-40 20H1000Z"/>
+    </svg>
+    <div class="eyebrow">${city ? "Cape Town • Six major dams" : esc(this.data.provinceName) + " • DWS"}</div>
+    <div class="number">${level != null ? pct(level).slice(0, -1) : "—"}<span>%</span></div>
+    <div class="note">${level != null ? trend(report) : "Storage unavailable"}</div>
+    <div class="read">${level != null ? "Storage · " + date(report.date) : "Check data sources"}</div></div>`;
   }
   overview() {
     const d = this.data,
@@ -1065,7 +1126,7 @@ class Water extends HTMLElement {
     const order = visibleKeys(this.c, "sections");
     if (priority) {
       const first = [
-        ...(this.lowSupply ? ["household"] : []),
+        ...(this.lowSupply || this.data.leaks?.alarm ? ["household"] : []),
         ...(d.city && active.length ? ["supply", "nearby"] : []),
       ];
       const rank = (k) => (first.includes(k) ? first.indexOf(k) : first.length);
@@ -1542,6 +1603,45 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       })
       .join("")}</div>`;
   }
+  storageOutlook(city, report) {
+    const data = this.data.outlook?.[city ? "storage" : "province"];
+    if (!report) return "";
+    if (!data?.points?.length)
+      return `<div class="panel"><strong>Storage outlook</strong><p>${city ? "Waiting for recent dam history." : "Collecting weekly provincial reports locally."} Projections need at least four readings spanning 24 days.${!city && data?.needed ? " Allow about " + data.needed + " more days." : ""}</p></div>`;
+    const { points, recent, weekly, threshold, crossing } = data;
+    const levels = [
+      ...recent.map((r) => r[1]),
+      ...points.flatMap((p) => [p.low, p.high]),
+    ];
+    const low = Math.max(0, Math.floor(Math.min(...levels) - 2)),
+      high = Math.ceil(Math.max(...levels) + 2);
+    const xy = (days, value) => [
+      5 + (590 * (days + 32)) / 122,
+      120 - (106 * (value - low)) / (high - low),
+    ];
+    const start = xy(0, report.percent);
+    const line = (key) => points.map((p) => xy(p.days, p[key]));
+    const band = [start, ...line("high"), ...line("low").reverse()];
+    const years = Math.min(...points.map((p) => p.years));
+    const change = (weekly > 0 ? "+" : "") + weekly.toFixed(2);
+    return `<div class="panel outlook">
+      <div class="line"><strong>Storage outlook</strong><b>${change} pp/week</b></div>
+      <div class="trace-key"><span>Observed</span><span>Projected</span><span>Range</span></div>
+      <div class="trace"><div><small>${high}%</small><small>${low}%</small></div>
+      <svg viewBox="0 0 600 132" preserveAspectRatio="none" role="img" aria-label="Recent levels and projected storage range over 90 days">
+      <path d="M0 14H600M0 67H600M0 120H600" stroke="var(--edge)" stroke-dasharray="4 5"/>
+      <polygon points="${band.join(" ")}" fill="var(--aqua)" fill-opacity=".15"/>
+      <path d="M${start[0]} 4V126" stroke="var(--mute)" stroke-dasharray="3 4"/>
+      <polyline points="${recent.map((r) => xy(...r)).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+      <polyline points="${[start, ...line("percent")].join(" ")}" fill="none" stroke="var(--aqua)" stroke-dasharray="6 5" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      ${[start, ...line("percent")].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="var(--aqua)"/>`).join("")}
+      </svg></div>
+      <div class="forecast-grid">${points.map((p) => `<div><small>${p.days} days</small><b>${pct(p.percent)}</b><small>${p.low.toFixed(1)}–${p.high.toFixed(1)}%</small></div>`).join("")}</div>
+      <p>${report.percent <= threshold ? `Already at or below the ${threshold}% threshold.` : crossing != null ? `Projected to reach ${threshold}% about ${crossing} days after the report.` : `Projection stays above ${threshold}% for 90 days.`}</p>
+      <details class="source-note"><summary>${years >= 2 ? "Seasonal estimate" : "Recent trend estimate"} · ${date(data.asOf)}</summary>
+      <p>Days run from the report date. Recent pace uses the last 32 days. Each horizon with at least two comparable years blends that pace with the median seasonal change. Comparable years for 30 / 60 / 90 days: ${points.map((p) => p.years).join(" / ")}.</p>
+      <p>The shaded range covers flat storage, current pace and available historical changes. It is a scenario range, not a probability interval. Rainfall, demand and releases may change the result.</p></details></div>`;
+  }
   dams() {
     let city = this.data.city && !this.province,
       report = city ? this.f.storage : this.f.province;
@@ -1550,6 +1650,7 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
         ? `<div class="line heading"><strong>${city ? "Cape Town" : esc(this.data.provinceName)}</strong><button class="pill" data-a="province">${city ? "Show province" : "Show city"}</button></div>`
         : "") +
       this.hero(report, city) +
+      this.storageOutlook(city, report) +
       (city ? this.damPicker() + chart(this.f.history) : "") +
       `<div class="line heading"><strong>${city ? "Reported dams" : "Dam groups"} · ${report?.dams.length || 0}</strong><small>${city ? "City supply" : "DWS weekly"}</small></div>` +
       (report?.conflicts?.length
@@ -1564,9 +1665,71 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
         : "")
     );
   }
+  consumption() {
+    const c = this.data.consumption;
+    if (!c)
+      return `<details class="panel source-note"><summary>Track consumption over time</summary><p>Choose a daily or cumulative meter under Water Watch ZA → Configure to start local history. A card-only sensor displays the current value.</p></details>`;
+    const period = this.period || "week";
+    const modes = {
+      week: "7 days",
+      daily: "30 days",
+      weekly: "Weeks",
+      monthly: "Months",
+    };
+    const series = period === "week" ? c.daily.slice(-7) : c[period];
+    const litres = (v) =>
+      v == null ? "—" : Number(v.toFixed(1)).toLocaleString("en-ZA") + " L";
+    const label = (when) =>
+      new Date(when).toLocaleDateString("en-GB", {
+        month: "short",
+        ...(period === "monthly" ? { year: "numeric" } : { day: "numeric" }),
+        timeZone: "UTC",
+      });
+    const upper = Math.max(1, ...series.map((r) => r[1] || 0));
+    const index = series.findIndex((r) => r[0] === this.selectedPeriod);
+    const active = index < 0 ? series.length - 1 : index;
+    const [stamp, v, count, total] = series[active];
+    const previous = series[active - 1];
+    const change =
+      v != null &&
+      count === total &&
+      active !== series.length - 1 &&
+      previous?.[1] > 0 &&
+      previous[2] === previous[3]
+        ? (100 * (v - previous[1])) / previous[1]
+        : null;
+    const target = c.target > 0 && c.current != null;
+    const avg = c.daily.slice(-8, -1).filter((r) => r[2] === 1);
+    const average =
+      avg.length === 7
+        ? avg.reduce((sum, r) => sum + r[1], 0) / avg.length
+        : null;
+    return `<section class="panel consumption">
+      <div class="line"><strong>Consumption</strong><small>Litres · SAST</small></div>
+      <div class="usage-today"><b>${litres(c.current)}</b><span>${c.current == null ? "Meter unavailable" : "today"}</span>${target ? `<small>${Math.round((c.current / c.target) * 100)}% of ${litres(c.target)}</small>` : ""}</div>
+      ${target ? `<div class="meter ${c.current > c.target ? "above" : ""}"><i style="width:${bound((c.current / c.target) * 100)}%"></i></div>` : ""}
+      <div class="chips periods">${Object.entries(modes)
+        .map(
+          ([key, name]) =>
+            `<button class="pill" data-a="period:${key}" aria-pressed="${period === key}">${name}</button>`,
+        )
+        .join("")}</div>
+      <div class="volume-chart" role="group" aria-label="Select a bar for consumption details">
+        ${series.map(([day, n, recorded, size], i) => `<button data-a="usage:${day}" aria-label="${label(day)} · ${n == null ? "No readings" : litres(n)}" aria-pressed="${active === i}" class="${n == null ? "gap" : recorded < size ? "partial" : ""}"><i style="height:${n == null ? 3 : Math.max(2, (100 * n) / upper)}%"></i></button>`).join("")}</div>
+      <div class="line"><small>${label(series[0][0])}</small><small>${label(series.at(-1)[0])}</small></div>
+      <div class="usage-detail" aria-live="polite"><b>${period === "weekly" ? "Week of " : ""}${label(stamp)} · ${v == null ? "No readings" : litres(v)}</b>
+      <small>${v == null ? "Missing days are excluded." : count < total ? "Partial period · " + count + " of " + total + " days covered" : active === series.length - 1 ? "Current period so far" : change == null ? "Recorded volume" : (change > 0 ? "+" : "") + change.toFixed(1) + "% vs previous period"}</small></div>
+      <div class="usage-summary">
+      <div><small>7-day average</small><b>${litres(average)}</b></div>
+      <div><small>This month</small><b>${litres(c.monthly.at(-1)[1])}</b></div>
+      <div><small>Month estimate</small><b>${litres(c.estimate)}</b></div></div>
+      <small>Tap a bar for details. Stripes mark partial periods. ${c.estimate == null ? "A monthly estimate needs seven full days and coverage this month." : "Estimate based on the last seven complete days."}</small>
+    </section>`;
+  }
   home() {
     return (
       this.household() +
+      this.consumption() +
       this.reserve() +
       `<div class="heading"><strong>Household sensors</strong></div><p>Choose your existing entities in the visual card editor. Readings stay in Home Assistant.</p><div class="dams">${Object.entries(
         sensors,
@@ -1596,6 +1759,12 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       ...(this.follow ? [this.follow] : []),
     ]);
     const incidentKeys = ["overdue", "incident_resolved"];
+    const householdKeys = ["household", "recovery", "leak"].filter(
+      (k) => d.labels[k],
+    );
+    const s = d.schedule || {};
+    const time = (key, label) =>
+      `<label>${label}<input type="time" name="${key}" value="${esc(s[key])}"></label>`;
     const choice = ([k, label]) =>
       `<label><input type="checkbox" name="events" value="${esc(k)}" ${d.events.includes(k) ? "checked" : ""}>${esc(label)}${k === "low" ? " (" + Number(d.threshold) + "%)" : ""}</label>`;
     const localAlerts = Object.entries(d.labels).filter(([k]) =>
@@ -1611,6 +1780,13 @@ ${this.views.includes("map") && this.tab !== "map" && r.rings.length ? `<button 
       .join(
         "",
       )}</select><div class="actions"><button type="button" data-a="test">Send test notification</button></div><p role="status" class="testresult"></p>
+<details class="schedule panel"><summary>Delivery schedule · SAST</summary>
+${time("briefing", "Daily briefing")}
+${d.city ? `<label>Extra reminder (min)<input type="number" name="lead" min="0" max="10080" step="1" value="${s.lead || ""}" placeholder="Off"></label><small>Minutes before local or followed maintenance. Leave blank to disable.</small>` : ""}
+${time("from", "Quiet hours start")}${time("until", "Quiet hours end")}
+<small>Leave times blank to disable. Alerts during quiet hours are skipped, including the briefing.</small>
+${householdKeys.length ? `<label><input type="checkbox" name="urgent" ${s.urgent ? "checked" : ""}>Allow low pressure and leak alerts during quiet hours</label>` : ""}
+</details>
 ${following.size ? `<h4>Following · up to 30 days</h4>${[...following].map((id) => `<label><input type="checkbox" name="following" checked value="${Number(id)}">#${Number(id)} ${esc(this.all.find((r) => r.id === Number(id))?.area)}</label>`).join("")}<p>Includes crew, end time, reminders and closure updates. Untick to stop following.</p>` : ""}
 ${
   localAlerts.length
@@ -1621,10 +1797,15 @@ ${localAlerts.map(choice).join("")}
 <small>One alert when an open incident passes its estimated end. Closure requires a City update. Planned work is excluded.</small></div>`
     : ""
 }
-${d.labels.household ? `<h4>Household</h4>${choice(["household", d.labels.household])}<small>Uses the pressure monitor configured in Home Assistant.${this.c.tank ? " Includes this card’s tank reading and available reserve estimate." : ""}</small>` : ""}
+${
+  householdKeys.length
+    ? `<h4>Household</h4>${householdKeys.map((k) => choice([k, d.labels[k]])).join("")}
+<small>Uses the monitors configured in Home Assistant.${d.labels.household && this.c.tank ? " Pressure alerts include this card’s tank level and available reserve estimate." : ""}</small>`
+    : ""
+}
 <h4>${d.city ? "Other local and city alerts" : "Provincial alerts"}</h4>
 ${Object.entries(d.labels)
-  .filter(([k]) => k !== "household" && !incidentKeys.includes(k))
+  .filter(([k]) => !householdKeys.includes(k) && !incidentKeys.includes(k))
   .map(choice)
   .join("")}
 </form>`;
@@ -1708,7 +1889,7 @@ ${
     this.el.innerHTML = `<div class="shell">
 <header><img src="${root}icon.png" alt=""><div><b>${esc(title)} <em>ZA</em></b><small>${d.city ? "Cape Town" : esc(d.provinceName)} · South Africa</small></div>
 <button class="pill ${ok === health.length ? "" : "amber"}" data-a="feeds" aria-label="Data sources"><i></i>${ok}/${health.length} <span>sources</span></button>
-<button class="bell ${d.phone && (d.following.length || d.events.length) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
+<button class="bell ${d.phone && (d.following.length || d.events.length || d.schedule?.briefing || d.schedule?.lead) ? "on" : ""}" data-a="phone" aria-label="Notifications">${icon("bell", 21)}</button></header>
 ${
   this.c.compact && !this.expanded
     ? this.compact()

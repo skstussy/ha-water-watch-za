@@ -11,6 +11,16 @@ Water Watch ZA is an independent Home Assistant project. The public services bel
 
 - **Rainfall** — [Open-Meteo](https://open-meteo.com/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Optional for non-commercial use under the [free API terms](https://open-meteo.com/en/terms). A single request covers six public dam points. Each day's value adds the forecast rain and showers in millimetres. Grid cells can be shared between nearby dams. This is a point forecast, not a runoff model. The public locations are based on the published positions of [Steenbras Lower](https://en.wikipedia.org/wiki/Steenbras_Dam), [Steenbras Upper](https://en.wikipedia.org/wiki/Steenbras_Upper_Dam), [Voëlvlei](https://en.wikipedia.org/wiki/Vo%C3%ABlvlei_Dam), [Theewaterskloof](https://en.wikipedia.org/wiki/Theewaterskloof_Dam), [Berg River](https://en.wikipedia.org/wiki/Berg_River_Dam) and [Wemmershoek](https://en.wikipedia.org/wiki/Wemmershoek_Dam).
 
+## Storage outlook
+
+Water Watch calculates estimates locally for combined storage. The daily Cape Town history request covers up to five years. The card shows up to a year of history. For a province, Home Assistant keeps up to 265 dated DWS totals as the weekly reports arrive. Checking the same report again adds no history.
+
+The outlook requires at least four readings spanning 24 days or more in the last 32 days. It takes the median rate of change between readings at least a week apart. For each horizon it also checks the change over the equivalent calendar period in each of the previous five years, allowing four days either side for reporting gaps.
+
+With two or more comparable years, the estimate combines recent pace with the median seasonal change. The recent pace contributes half at 30 days, one third at 60 days and a quarter at 90 days. With less history the estimate follows the recent pace alone.
+
+The shaded range spans the recent trend, available seasonal changes and unchanged storage. It has no assigned probability. A threshold date assumes a steady change between adjacent estimates. Rainfall, demand, transfers, releases and policy changes can all take storage outside the range. These estimates are independent of official restriction decisions and the optional rainfall forecast.
+
 ## South Africa
 
 The [Department of Water and Sanitation](https://www.dws.gov.za/Hydrology/Weekly/SumProvince.aspx) publishes weekly tables for each province. The integration uses the reported total, individual percentages, previous week and last year. It preserves the latest-available marker and readings above full capacity. The reports cover selected dams and dates may differ. A provincial figure cannot predict supply to an individual property.

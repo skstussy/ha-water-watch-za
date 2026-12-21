@@ -9,6 +9,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_water_watch_za import device_trigger
@@ -53,12 +54,18 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
             opts.update(
                 supply_pressure="sensor.pressure",
                 supply_flow="sensor.flow",
+                usage_meter="sensor.daily",
+                daily_target=350,
+                leak_watch=True,
+                leak_minutes=3,
+                night_minutes=3,
                 low_bar=0.5,
                 low_minutes=2,
             )
             hass.states.async_set("sensor.pressure", "3.2", {"unit_of_measurement": "bar"})
             hass.states.async_set("sensor.flow", "0", {"unit_of_measurement": "L/min"})
             hass.states.async_set("sensor.level", "78", {"unit_of_measurement": "%"})
+            hass.states.async_set("sensor.daily", "0.36", {"unit_of_measurement": "m³"})
         if region == "CPT":
             opts.update(
                 suburbs=["KENRIDGE"],
@@ -73,12 +80,29 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
         entry = result["result"]
         await hass.async_block_till_done(wait_background_tasks=True)
         assert entry.state == ConfigEntryState.LOADED
+        registry = er.async_get(hass)
+        for key in (
+            "household",
+            "daily_consumption",
+            "supply_interruption",
+            "high_consumption",
+            "possible_leak",
+        ):
+            platform = "sensor" if key in ("household", "daily_consumption") else "binary_sensor"
+            eid = registry.async_get_entity_id(platform, DOMAIN, key)
+            assert bool(eid) == monitor
+            if monitor:
+                assert hass.states.get(eid).state == {
+                    "household": "Pressure normal",
+                    "daily_consumption": "360.0",
+                    "high_consumption": "on",
+                }.get(key, "off")
         if region == "CPT":
             assert entry.runtime_data.feeds["unplanned"].update_interval.total_seconds() == 210
             assert entry.runtime_data.feeds["planned"].update_interval.total_seconds() == 3600
         (dev,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
         offered = await device_trigger.async_get_triggers(hass, dev.id)
-        assert len(offered) == (10 if region == "CPT" else 1) + int(monitor)
+        assert len(offered) == (10 if region == "CPT" else 1) + 3 * int(monitor)
         assert any(t["type"] == "household" for t in offered) == monitor
         client = await hass_ws_client(hass)
         command = {"type": DOMAIN + "/dashboard"}
@@ -89,6 +113,11 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
         assert response["result"]["city"] == (region == "CPT")
         assert bool(response["result"]["monitor"]) == monitor
         assert ("household" in response["result"]["labels"]) == monitor
+        assert ("recovery" in response["result"]["labels"]) == monitor
+        assert ("leak" in response["result"]["labels"]) == monitor
+        assert bool(response["result"]["consumption"]) == monitor
+        if monitor:
+            assert response["result"]["consumption"]["current"] == 360
         await client.send_json(
             {**command, "id": 2, "action": "save", "phone": phone.entry_id, "events": ["low"]}
         )
@@ -184,7 +213,7 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
                     "id": 8,
                     "action": "save",
                     "phone": phone.entry_id,
-                    "events": ["household"],
+                    "events": ["household", "recovery", "leak"],
                     "reserve": {"tank": "sensor.level", "capacity": 5000, "typical": 420},
                 }
             )
@@ -201,6 +230,12 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
             rt.tick(now + timedelta(minutes=3))
             await hass.async_block_till_done(wait_background_tasks=True)
             assert rt.value("household") == "Possible interruption"
+            assert (
+                hass.states.get(
+                    registry.async_get_entity_id("binary_sensor", DOMAIN, "supply_interruption")
+                ).state
+                == "on"
+            )
             assert len(received) == before + 1
             alert = received[-1]["message"]
             assert "3.20" in alert and "0.4 bar" in alert
@@ -209,6 +244,52 @@ async def test_setup(hass, hass_ws_client, hass_admin_user, region, monitor):
             hass.states.async_set("sensor.pressure", "2.3", {"unit_of_measurement": "bar"})
             await hass.async_block_till_done()
             assert rt.value("household") == "Pressure normal"
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert "pressure recovered" in received[-1]["title"]
+            before = len(received)
+            hass.states.async_set("sensor.flow", "4", {"unit_of_measurement": "L/min"})
+            await hass.async_block_till_done()
+            now = datetime.now(UTC)
+            rt.tick(now + timedelta(minutes=3))
+            rt.tick(now + timedelta(minutes=4))
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == before + 1
+            assert "Possible household leak" in received[-1]["title"]
+            assert (
+                hass.states.get(
+                    registry.async_get_entity_id("binary_sensor", DOMAIN, "possible_leak")
+                ).state
+                == "on"
+            )
+            assert "12 L" in received[-1]["message"]
+            schedule = {"briefing": (now + timedelta(hours=2)).strftime("%H:%M")}
+            await client.send_json(
+                {
+                    **command,
+                    "id": 9,
+                    "action": "save",
+                    "phone": phone.entry_id,
+                    "events": [],
+                    "schedule": schedule,
+                }
+            )
+            saved = await client.receive_json()
+            assert saved["success"] and saved["result"]["schedule"] == schedule
+            rt.tick(now)
+            rt.tick(now)
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert len(received) == before + 2
+            assert "Daily briefing" in received[-1]["title"]
+            await client.send_json(
+                {
+                    **command,
+                    "id": 10,
+                    "action": "save",
+                    "phone": phone.entry_id,
+                    "schedule": {"from": "21:30"},
+                }
+            )
+            assert not (await client.receive_json())["success"]
         options = await entries.options.async_init(entry.entry_id)
         assert options["type"] == FlowResultType.FORM
         assert await entries.async_unload(entry.entry_id)

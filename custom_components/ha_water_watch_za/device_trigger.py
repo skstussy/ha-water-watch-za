@@ -23,11 +23,12 @@ async def async_get_triggers(hass, device_id):
     if not valid(hass, device_id):
         return []
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    city = bool(entries and entries[0].runtime_data.city)
+    if not entries:
+        return []
     return [
         dict(platform="device", domain=DOMAIN, device_id=device_id, type=k)
         for k in TRIGGERS
-        if (entries and entries[0].runtime_data.monitor if k == "household" else city or k == "low")
+        if entries[0].runtime_data.supports(k)
     ]
 
 

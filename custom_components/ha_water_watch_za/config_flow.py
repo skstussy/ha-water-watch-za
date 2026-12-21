@@ -67,8 +67,12 @@ class Setup:
         if user_input is not None:
             if city and not user_input.get("suburbs") and not user_input.get("radius"):
                 errors["suburbs"] = "choose_area"
-            elif user_input.get("supply_flow") and not user_input.get("supply_pressure"):
-                errors["supply_pressure"] = "need_pressure"
+            elif user_input.get("leak_watch") and not user_input.get("supply_flow"):
+                errors["supply_flow"] = "need_flow"
+            elif user_input.get("leak_watch") and user_input.get(
+                "spike_rate", 25
+            ) <= user_input.get("leak_rate", 0.5):
+                errors["spike_rate"] = "spike_limit"
             else:
                 settings = {"region": self.region, **user_input}
                 if isinstance(self, config_entries.OptionsFlow):
@@ -91,10 +95,20 @@ class Setup:
             fields[field("marker", False)] = bool
             fields[field("rainfall", False)] = bool
         fields[field("threshold", 50)] = number(1, 100, 1)
-        for key in ("supply_pressure", "supply_flow"):
+        for key in ("supply_pressure", "supply_flow", "usage_meter"):
             fields[vol.Optional(key)] = s.EntitySelector(s.EntitySelectorConfig(domain="sensor"))
         fields[field("low_bar", 0.5)] = number(0.1, 10, 0.1)
         fields[field("low_minutes", 2)] = number(1, 30, 1)
+        fields[field("meter_total", False)] = bool
+        fields[field("daily_target", 0)] = number(0, 1000000, 1)
+        fields[field("leak_watch", False)] = bool
+        fields[field("leak_rate", 0.5)] = number(0.1, 1000, 0.1)
+        fields[field("leak_minutes", 60)] = number(2, 1440, 1)
+        fields[field("night_minutes", 20)] = number(2, 300, 1)
+        fields[field("spike_rate", 25)] = number(0.5, 5000, 0.1)
+        fields[vol.Optional("irrigation")] = s.EntitySelector(
+            s.EntitySelectorConfig(domain=["switch", "binary_sensor", "input_boolean", "valve"])
+        )
         for src, (default, low, high, step) in INTERVALS.items():
             if city or src == "province":
                 fields[field(src, default)] = number(low, high, step)

@@ -15,6 +15,8 @@ PROVINCES = {
 }
 REGIONS = {"CPT": "Cape Town · City alerts & dams", **PROVINCES}
 TRIGGERS = {
+    "recovery": "Household pressure recovered",
+    "leak": "Possible household leak",
     "household": "Sustained low household pressure",
     "overdue": "Local incident overdue",
     "incident": "New local incident",
@@ -43,6 +45,8 @@ CITY = "https://service-alerts.cct-datascience.xyz/v1.3/service-alerts/current/"
 DAMS = "https://www.waterdashboard.co.za/api/v1/"
 DWS = "https://www.dws.gov.za/Hydrology/Weekly/ProvinceWeek.aspx?region="
 SENSORS = {
+    "daily_consumption": ("Daily consumption", "water"),
+    "storage_trend": ("Storage trend", "chart-line"),
     "household": ("Household water supply", "water-pump"),
     "supply": ("Local supply notices", "water-check"),
     "incidents_30d": ("Local incidents in 30 days", "calendar-month"),

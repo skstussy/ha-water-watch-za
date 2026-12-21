@@ -262,7 +262,7 @@ def history(payload):
     ]
     if not values:
         raise ValueError("No historical readings")
-    return sorted(values)[-366:]
+    return sorted(values)[-1831:]
 
 
 def check_age(data, days, now):

@@ -183,24 +183,47 @@ main {
   border-radius: 16px;
   position: relative;
   padding: clamp(18px, 4cqw, 30px);
-  background: #0f344e url(scene.svg) center/cover no-repeat;
+  background: #0d344b;
+  isolation: isolate;
   box-shadow: inset 0 0 0 1px #afeafe1a;
   overflow: hidden;
 }
-.regional {
-  background: linear-gradient(135deg, #113553 15%, #137586 145%);
+.hero .landscape {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: auto;
+  height: 100%;
+  min-width: 100%;
+  pointer-events: none;
+  z-index: -2;
 }
-.regional:after {
+.hero:before {
   content: "";
   position: absolute;
   inset: 0;
-  background: repeating-radial-gradient(
-    ellipse 45% 90% at 100% 125%,
-    transparent 0 15px,
-    #7eddd645 16px,
-    transparent 17px 24px
-  );
-  mask-image: linear-gradient(90deg, transparent 32%, black);
+  z-index: -1;
+  background: linear-gradient(95deg, #041c33f5, #042039b5 42%, transparent 82%);
+}
+.regional .landscape {
+  filter: hue-rotate(-12deg);
+}
+.lake {
+  transform: translateY(var(--depth));
+  animation: fill-basin 1.4s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.wave {
+  animation: drift 15s linear infinite;
+}
+@keyframes fill-basin {
+  from {
+    transform: translateY(var(--before));
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(146px);
+  }
 }
 .eyebrow {
   font-weight: 650;
@@ -642,9 +665,13 @@ h4 {
   .reservoir small {
     font-size: 11px;
   }
-  .hero:not(.regional) {
-    background-image:
-      linear-gradient(90deg, #051d3677, transparent), url(scene.svg);
+  .hero:before {
+    background: linear-gradient(
+      95deg,
+      #041c33f5,
+      #042039ad 47%,
+      transparent 95%
+    );
   }
 }
 @container (max-width:360px) {
@@ -1604,5 +1631,230 @@ main > .hero + .hero {
   }
   .map-heading .pill {
     padding: 7px;
+  }
+}
+
+.schedule label:has(input:not([type="checkbox"])) {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.schedule input:not([type="checkbox"]) {
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px;
+  width: 114px;
+  height: 36px;
+  min-width: 0;
+}
+.schedule small {
+  margin: 6px 0 14px;
+}
+.outlook .line > b,
+.forecast-grid b,
+.usage-today b {
+  color: var(--aqua);
+}
+.outlook .line {
+  flex-wrap: wrap;
+}
+.outlook .line > b {
+  font-size: 13px;
+}
+.trace-key {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+.trace-key span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.trace-key span:before {
+  content: "";
+  width: 16px;
+  border-top: 2px solid var(--ink);
+}
+.trace-key span:nth-child(2):before {
+  border-top: 2px dashed var(--aqua);
+}
+.trace-key span:nth-child(3):before {
+  border: 0;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--aqua);
+  opacity: 0.25;
+}
+.trace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  margin: 10px 0;
+}
+.trace > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.trace svg {
+  width: 100%;
+  height: clamp(100px, 21cqw, 155px);
+}
+.trace small {
+  font-size: 11px;
+}
+.forecast-grid,
+.usage-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+.forecast-grid > div {
+  padding: 10px 2px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--aqua) 5%, transparent);
+}
+.forecast-grid b {
+  display: block;
+  font-size: clamp(17px, 4cqw, 24px);
+  margin: 3px 0;
+}
+.forecast-grid small,
+.usage-summary small {
+  font-size: clamp(10px, 2.3cqw, 12px);
+  overflow-wrap: anywhere;
+}
+.outlook .source-note {
+  margin-bottom: 0;
+}
+.consumption {
+  margin-top: 12px;
+}
+.usage-today {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  margin: 12px 0 4px;
+}
+.usage-today b {
+  font-size: 28px;
+  letter-spacing: -0.8px;
+}
+.usage-today span {
+  color: var(--faint);
+  font-size: 13px;
+}
+.usage-today small {
+  margin-left: auto;
+}
+.consumption .meter.above i {
+  background: var(--incident, #ffbd71);
+}
+.periods {
+  margin: 18px 0 10px;
+}
+.periods button.pill {
+  padding: 6px 4px;
+  flex: 1;
+  white-space: nowrap;
+}
+.volume-chart {
+  display: flex;
+  height: clamp(100px, 24cqw, 160px);
+  background: repeating-linear-gradient(
+    to top,
+    var(--edge) 0 1px,
+    transparent 1px 25%
+  );
+  border-bottom: 1px solid var(--edge);
+}
+.volume-chart button {
+  flex: 1;
+  padding: 0;
+  min-width: 0;
+  height: 100%;
+  align-items: flex-end;
+  border-radius: 4px;
+}
+.volume-chart i {
+  display: block;
+  width: 72%;
+  max-width: 45px;
+  background: var(--aqua);
+  opacity: 0.52;
+  border-radius: 5px 5px 0 0;
+}
+.volume-chart button.partial i {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0px 3px,
+    var(--aqua) 3px 6px
+  );
+  border: 1px solid var(--aqua);
+}
+.volume-chart button.gap i {
+  background: var(--mute);
+}
+.volume-chart button[aria-pressed="true"] i,
+.volume-chart button:hover i {
+  opacity: 1;
+}
+.volume-chart button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--aqua) 8%, transparent);
+}
+.usage-detail {
+  margin: 12px 0;
+  padding: 9px 12px;
+  border-left: 3px solid var(--aqua);
+  background: color-mix(in srgb, var(--aqua) 6%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.usage-summary {
+  padding: 10px 0 16px;
+}
+.usage-summary b {
+  display: block;
+  font-size: clamp(13px, 3cqw, 18px);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+@container (max-width:420px) {
+  .consumption,
+  .outlook {
+    padding: 11px;
+  }
+  .periods button.pill {
+    font-size: 11px;
+  }
+  .forecast-grid {
+    gap: 4px;
+  }
+  .schedule {
+    padding: 9px;
+  }
+}
+
+.schedule summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--aqua);
+}
+.schedule[open] summary {
+  margin-bottom: 12px;
+}
+@container (max-width:480px) {
+  .hero .landscape {
+    right: -6%;
   }
 }

@@ -72,7 +72,7 @@ class Client:
             if old and now - old[0] < timedelta(seconds=minimum):
                 return old[1]
             headers = {
-                "User-Agent": "Water-Watch-ZA/0.4.1 (+https://github.com/skstussy/ha-water-watch-za)"
+                "User-Agent": "Water-Watch-ZA/0.5.0 (+https://github.com/skstussy/ha-water-watch-za)"
             }
             if old and old[2]:
                 headers["If-None-Match"] = old[2]
@@ -122,7 +122,7 @@ class Client:
             html = await self.get(DWS + ("WC" if region == "CPT" else region), True)
             return check_age(provincial(html), 16, now)
         if source == "history":
-            start = (now.date() - timedelta(days=365)).isoformat()
+            start = (now.date() - timedelta(days=5 * 366)).isoformat()
             return history(await self.get(DAMS + "history?from=" + start))
         summary = check_age(await self.get(DAMS + "summary"), 7, now)
         if source == "restriction":

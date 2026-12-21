@@ -22,7 +22,17 @@ Check the dams that supply your region, follow Cape Town maintenance and see you
 
 <p align="center"><img src="docs/dashboard.png" alt="Cape Town overview with example reservoir levels and service notices" width="690"></p>
 
-*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.4.1/water-watch-za-preview.html) and open it in a browser to try the layouts, map and simulated pressure alerts.*
+*Screenshots show Midnight with simulated readings. Download the [interactive offline preview](https://github.com/skstussy/ha-water-watch-za/releases/download/0.5.0/water-watch-za-preview.html) and open it in a browser to explore consumption charts, dam projections and simulated household alerts.*
+
+## New in 0.5.0
+
+- **Consumption history** shows daily, weekly and monthly use, daily targets and an estimate for the end of the month. [Connect a water meter](docs/MANUAL.md#track-consumption) to start collecting readings.
+- **Leak watch** checks for continuous flow, overnight use and sustained spikes. [Exclude irrigation](docs/MANUAL.md#detect-unusual-flow) and tune the thresholds for your home.
+- **Storage outlook** estimates combined dam levels in 30, 60 and 90 days. See the range of scenarios and when storage might reach your threshold. [How estimates work](docs/SOURCES.md#storage-outlook)
+- **Animated reservoir** follows the reported level and respects your device’s reduced motion setting.
+- **Personal schedules** add daily briefings, quiet hours, maintenance reminders and pressure recovery alerts. [Choose delivery times](docs/MANUAL.md#choose-delivery-times) in the bell menu.
+
+Existing card settings stay in place. Background household monitoring and scheduled notifications are opt-in.
 
 ## New in 0.4.1
 
@@ -60,6 +70,7 @@ Open Cape Town incidents that pass the City's estimated end get a **red clock** 
 | Weekly DWS storage, individual reported dams and comparisons | Western Cape included | Selected province |
 | Low storage trigger and Companion App alerts | Six major dams combined | Provincial total |
 | Reservoir map and station comparisons | Yes | Yes |
+| Storage outlook | Six main dams and Western Cape | Selected province after about four weeks of reports |
 | Tank reserve, consumption, pressure, flow and leak readings | Optional | Optional |
 | City water and sanitation notices, affected areas and map | Yes | Cape Town profile only |
 | Maintenance countdowns, crew and estimated end updates | Yes | Cape Town profile only |
